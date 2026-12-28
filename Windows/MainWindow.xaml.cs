@@ -26,7 +26,7 @@ public partial class MainWindow : Window
     private PetConfig _config;
 
     private readonly Dictionary<PetForm, Dictionary<PetExpression, BitmapImage>> _spritesByForm = new();
-    private PetForm _activeForm = PetForm.Gemini;
+    private PetForm _activeForm = PetForm.FullBody;
     private PetExpression _activeExpression = PetExpression.Normal;
     private bool _isBlinking = false;
 
@@ -120,17 +120,17 @@ public partial class MainWindow : Window
             TriggerJellyBounce(intensity: 0.9, clickBias: 0.2, withHop: true);
 
             var cd = WorkCountdownService.Compute(_config);
-            string formGreeting = _activeForm == PetForm.DeepSeek
+            string formGreeting = _activeForm == PetForm.DeskPeek
                 ? (cd.IsOffWork
-                    ? "蓝发鲸鱼女仆上线啦！已到下班时间快开溜～ 🐋"
-                    : $"蓝发鲸鱼女仆报到！{cd.ShortSummaryForAi}，多戳我会哈气哦 🐋")
+                    ? "趴桌仰望中～已经到下班时间啦，快拎包溜走喵！👀"
+                    : $"啪叽～本猫趴在桌子上 45° 仰望你啦！{cd.ShortSummaryForAi}，别猛按我脑袋喵 ✦")
                 : (cd.IsOffWork
                     ? "喵呜～已经到下班时间啦！双击我或点下方信息栏查看详情喵！"
                     : $"喵呜～Gemini 猫猫上线啦！{cd.ShortSummaryForAi}，别连续猛戳会哈气喵 ✦");
 
             ShowQuote(new PetQuote
             {
-                Category = _activeForm == PetForm.DeepSeek ? "DeepSeek 女仆" : "Gemini 猫猫",
+                Category = _activeForm == PetForm.DeskPeek ? "Gemini · 趴桌仰望" : "Gemini 猫猫",
                 Expression = PetExpression.HappySquish,
                 Effect = ComicEffectType.Sparkles,
                 Text = formGreeting
@@ -142,9 +142,9 @@ public partial class MainWindow : Window
     }
 
     private static PetForm ParseForm(string? name) =>
-        string.Equals(name, "deepseek", StringComparison.OrdinalIgnoreCase)
-            ? PetForm.DeepSeek
-            : PetForm.Gemini;
+        string.Equals(name, "peek", StringComparison.OrdinalIgnoreCase)
+            ? PetForm.DeskPeek
+            : PetForm.FullBody;
 
     private void LoadSprites()
     {
@@ -181,8 +181,8 @@ public partial class MainWindow : Window
             _spritesByForm[form] = dict;
         }
 
-        LoadFormFolder(PetForm.Gemini, "gemini");
-        LoadFormFolder(PetForm.DeepSeek, "deepseek");
+        LoadFormFolder(PetForm.FullBody, "gemini");
+        LoadFormFolder(PetForm.DeskPeek, "gemini_peek");
         RefreshSpriteVisual();
     }
 
@@ -196,19 +196,28 @@ public partial class MainWindow : Window
 
         BottomHudBar.Visibility = _config.ShowBottomHud ? Visibility.Visible : Visibility.Collapsed;
 
+        double oldHeight = Height;
         double s = Math.Clamp(_config.PetScale, 0.55, 1.8);
-        PetImage.Width = 216 * s;
-        PetImage.Height = 216 * s;
-        GroundShadow.Width = 136 * s;
-        GroundShadow.Height = Math.Max(14, 20 * s);
+        bool isPeek = _activeForm == PetForm.DeskPeek;
+        PetImage.Width = (isPeek ? 206 : 216) * s;
+        PetImage.Height = (isPeek ? 206 : 216) * s;
+        PetImage.Margin = isPeek ? new Thickness(0, 0, 0, 4) : new Thickness(0, 0, 0, 10);
+        GroundShadow.Width = (isPeek ? 168 : 136) * s;
+        GroundShadow.Height = Math.Max(12, (isPeek ? 15 : 20) * s);
         PetStage.Width = Math.Max(264, 216 * s + 64);
-        PetStage.Height = Math.Max(242, 216 * s + 28);
+        PetStage.Height = Math.Max(isPeek ? 196 : 242, (isPeek ? 172 : 216) * s + 26);
         FxCanvas.Width = PetStage.Width;
         FxCanvas.Height = PetStage.Height;
 
         double hudH = _config.ShowBottomHud ? 44 : 8;
         Width = Math.Max(380, PetStage.Width + 60);
-        Height = 144 + PetStage.Height + hudH;
+        double newHeight = 144 + PetStage.Height + hudH;
+        Height = newHeight;
+        // Keep bottom edge anchored cleanly when toggling between FullBody and DeskPeek!
+        if (IsLoaded && Math.Abs(oldHeight - newHeight) > 0.5)
+        {
+            Top += (oldHeight - newHeight);
+        }
 
         UpdateFormActionLabels();
         RefreshSpriteVisual();
@@ -218,20 +227,19 @@ public partial class MainWindow : Window
 
     private void UpdateFormActionLabels()
     {
-        bool isDs = _activeForm == PetForm.DeepSeek;
-        MenuSwitchForm.Header = isDs
-            ? "🔄 切换为 🐱 Gemini 紫发猫娘形态"
-            : "🔄 切换为 🐋 DeepSeek 蓝发鲸鱼女仆形态";
+        bool isPeek = _activeForm == PetForm.DeskPeek;
+        MenuSwitchForm.Header = isPeek
+            ? "🔄 切换为 🐱 Gemini 全身猫娘形态"
+            : "🔄 切换为 👀 Gemini 趴桌 45° 仰望形态";
 
-        // Update the glyph inside BtnSwitchForm template if materialized
         BtnSwitchForm.ApplyTemplate();
         if (BtnSwitchForm.Template.FindName("TxtFormGlyph", BtnSwitchForm) is TextBlock tb)
         {
-            tb.Text = isDs ? "🐱" : "🐋";
+            tb.Text = isPeek ? "🐱" : "👀";
         }
-        BtnSwitchForm.ToolTip = isDs
-            ? "点击切换回 Gemini 紫发猫娘形态"
-            : "点击切换为 DeepSeek 蓝发鲸鱼女仆形态（非像素高清）";
+        BtnSwitchForm.ToolTip = isPeek
+            ? "点击切换回 Gemini 全身猫娘形态"
+            : "点击切换为 Gemini 趴桌 45° 仰望大头形态";
     }
 
     private void SyncAutoStartIndicators()
@@ -287,7 +295,7 @@ public partial class MainWindow : Window
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("✦ 查看 Token 余量与下班倒计时", null, (_, _) => Dispatcher.Invoke(ToggleStatusCard));
-        menu.Items.Add("🔄 切换形态（Gemini ⇄ DeepSeek）", null, (_, _) => Dispatcher.Invoke(SwitchPetForm));
+        menu.Items.Add("🔄 切换形态（全身猫娘 ⇄ 趴桌仰望）", null, (_, _) => Dispatcher.Invoke(SwitchPetForm));
         menu.Items.Add("🐾 戳一下（随机台词 + 变脸）", null, (_, _) => Dispatcher.Invoke(() => PerformPoke(0)));
         menu.Items.Add(new Forms.ToolStripSeparator());
 
@@ -429,29 +437,31 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== Form Switching (Gemini <-> DeepSeek) ====================
+    // ==================== Form Switching (Gemini Full-Body <-> Gemini Desk-Peek 45° Head) ====================
 
     private void SwitchPetForm()
     {
-        _activeForm = _activeForm == PetForm.Gemini ? PetForm.DeepSeek : PetForm.Gemini;
-        _config.CurrentForm = _activeForm == PetForm.DeepSeek ? "deepseek" : "gemini";
+        _activeForm = _activeForm == PetForm.FullBody ? PetForm.DeskPeek : PetForm.FullBody;
+        _config.CurrentForm = _activeForm == PetForm.DeskPeek ? "peek" : "full";
         _configService.Save(_config);
 
         _isAngryHissing = false;
         _recentPokes.Clear();
-        UpdateFormActionLabels();
+        ApplyVisualConfig();
+        SavePosition();
+        _statusCard?.FollowAnchor(this);
 
-        // Magical transformation squish + hop + sparkles!
-        TriggerJellyBounce(intensity: 1.25, clickBias: 0.45, withHop: true);
+        // Squishy transformation bounce + sparkles!
+        TriggerJellyBounce(intensity: 1.18, clickBias: 0.35, withHop: _activeForm == PetForm.FullBody);
         ShowQuote(new PetQuote
         {
-            Category = _activeForm == PetForm.DeepSeek ? "形态切换 · DeepSeek" : "形态切换 · Gemini",
-            Expression = PetExpression.HappySquish,
+            Category = _activeForm == PetForm.DeskPeek ? "形态切换 · 趴桌仰望" : "形态切换 · 全身猫娘",
+            Expression = _activeForm == PetForm.DeskPeek ? PetExpression.Normal : PetExpression.HappySquish,
             Effect = ComicEffectType.Sparkles,
-            Text = _activeForm == PetForm.DeepSeek
-                ? "叮咚～切换为蓝发鲸鱼女仆形态！非像素高清摸鱼中～ 🐋"
-                : "喵呜～切换回紫发 Gemini 猫娘形态！继续陪你等下班喵 🐱"
-        }, durationSec: 3.8);
+            Text = _activeForm == PetForm.DeskPeek
+                ? "啪叽～只留一颗圆滚滚小脑袋趴在桌上 45° 仰望你啦喵！👀"
+                : "咻——变回全身软萌 Gemini 猫娘形态！继续 Q 弹陪摸鱼喵 🐱"
+        }, durationSec: 4.0);
     }
 
     private void ToggleAutoStart()
@@ -572,7 +582,7 @@ public partial class MainWindow : Window
     {
         if (!_spritesByForm.TryGetValue(_activeForm, out var dict) || dict.Count == 0)
         {
-            if (!_spritesByForm.TryGetValue(PetForm.Gemini, out dict) || dict.Count == 0)
+            if (!_spritesByForm.TryGetValue(PetForm.FullBody, out dict) || dict.Count == 0)
                 return;
         }
 
@@ -838,7 +848,6 @@ public partial class MainWindow : Window
             "JOJO" => new SolidColorBrush(System.Windows.Media.Color.FromRgb(109, 40, 217)),
             "高达" => new SolidColorBrush(System.Windows.Media.Color.FromRgb(185, 28, 28)),
             "电锯人" => new SolidColorBrush(System.Windows.Media.Color.FromRgb(190, 24, 93)),
-            _ when category.Contains("DeepSeek") => new SolidColorBrush(System.Windows.Media.Color.FromRgb(29, 78, 216)),
             _ => new SolidColorBrush(System.Windows.Media.Color.FromRgb(76, 53, 128))
         };
     }
@@ -955,24 +964,14 @@ public partial class MainWindow : Window
         }
         else
         {
-            string[] syms = _activeForm == PetForm.DeepSeek
-                ? new[] { "✦", "🫧", "✧", "💙" }
-                : new[] { "✦", "♥", "✧", "🐾" };
-            System.Windows.Media.Color[] cols = _activeForm == PetForm.DeepSeek
-                ? new[]
-                {
-                    System.Windows.Media.Color.FromRgb(96, 165, 250),
-                    System.Windows.Media.Color.FromRgb(125, 211, 252),
-                    System.Windows.Media.Color.FromRgb(196, 181, 253),
-                    System.Windows.Media.Color.FromRgb(224, 242, 254),
-                }
-                : new[]
-                {
-                    System.Windows.Media.Color.FromRgb(196, 181, 253),
-                    System.Windows.Media.Color.FromRgb(244, 114, 182),
-                    System.Windows.Media.Color.FromRgb(253, 224, 71),
-                    System.Windows.Media.Color.FromRgb(125, 211, 252),
-                };
+            string[] syms = { "✦", "♥", "✧", "🐾" };
+            System.Windows.Media.Color[] cols =
+            {
+                System.Windows.Media.Color.FromRgb(196, 181, 253),
+                System.Windows.Media.Color.FromRgb(244, 114, 182),
+                System.Windows.Media.Color.FromRgb(253, 224, 71),
+                System.Windows.Media.Color.FromRgb(125, 211, 252),
+            };
 
             for (int i = 0; i < 5; i++)
             {

@@ -16,7 +16,7 @@
     <Window.ContextMenu>
         <ContextMenu x:Name="PetContextMenu" FontFamily="Microsoft YaHei UI" FontSize="12.5">
             <MenuItem Header="✦ 查看 Token 余量 &amp; 下班倒计时" Click="MenuOpenStatus_Click" FontWeight="SemiBold"/>
-            <MenuItem x:Name="MenuSwitchForm" Header="🔄 切换形态（Gemini 猫娘 ⇄ DeepSeek 鲸鱼女仆）" Click="MenuSwitchForm_Click" FontWeight="SemiBold"/>
+            <MenuItem x:Name="MenuSwitchForm" Header="🔄 切换形态（全身猫娘 ⇄ 趴桌仰望大头）" Click="MenuSwitchForm_Click" FontWeight="SemiBold"/>
             <MenuItem Header="🐾 戳一下（随机台词 + 动漫变脸）" Click="MenuPoke_Click"/>
             <Separator/>
             <MenuItem Header="🎭 趣味表情与动作点播">
@@ -240,34 +240,34 @@
                     </Button.Template>
                 </Button>
 
-                <!-- Switch Pet Form (Gemini <-> DeepSeek) -->
+                <!-- Switch Pet Form (Gemini Full-Body <-> Gemini Desk-Peek 45-deg Head) -->
                 <Button x:Name="BtnSwitchForm"
                         Width="30"
                         Height="30"
                         Margin="0,0,0,6"
                         HorizontalAlignment="Center"
-                        ToolTip="一键切换形态（Gemini 紫发猫娘 ⇄ DeepSeek 蓝发鲸鱼女仆）"
+                        ToolTip="一键切换形态（Gemini 全身猫娘 ⇄ 趴桌 45° 仰望大头）"
                         Click="BtnSwitchForm_Click"
                         Cursor="Hand">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="pillForm"
                                     CornerRadius="15"
-                                    Background="#E61E3A5F"
+                                    Background="#E63B256B"
                                     BorderThickness="1.3"
-                                    BorderBrush="#93C5FD">
+                                    BorderBrush="#DDD6FE">
                                 <Border.Effect>
-                                    <DropShadowEffect Color="#0F172A" BlurRadius="8" ShadowDepth="2" Opacity="0.6"/>
+                                    <DropShadowEffect Color="#1E103C" BlurRadius="8" ShadowDepth="2" Opacity="0.6"/>
                                 </Border.Effect>
                                 <TextBlock x:Name="TxtFormGlyph"
-                                           Text="🐋"
+                                           Text="👀"
                                            FontSize="14"
                                            HorizontalAlignment="Center"
                                            VerticalAlignment="Center"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="pillForm" Property="Background" Value="#EE2563EB"/>
+                                    <Setter TargetName="pillForm" Property="Background" Value="#EE6D28D9"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>

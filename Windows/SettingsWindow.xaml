@@ -112,8 +112,8 @@
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="当前桌宠形态（支持随时一键切换）" Margin="0,0,0,4"/>
                                 <ComboBox x:Name="CmbPetForm" Height="32" FontSize="12.5" Foreground="#1A162B">
-                                    <ComboBoxItem Tag="gemini" Foreground="#1A162B" Content="🐱 Gemini 紫发猫娘（异瞳连帽卫衣）"/>
-                                    <ComboBoxItem Tag="deepseek" Foreground="#1A162B" Content="🐋 DeepSeek 蓝发鲸鱼女仆（高清非像素）"/>
+                                    <ComboBoxItem Tag="full" Foreground="#1A162B" Content="🐱 Gemini 全身猫娘形态（紫发异瞳连帽卫衣）"/>
+                                    <ComboBoxItem Tag="peek" Foreground="#1A162B" Content="👀 Gemini 趴桌仰望形态（单头趴桌 45° 仰望）"/>
                                 </ComboBox>
                             </StackPanel>
                             <StackPanel Grid.Column="2">

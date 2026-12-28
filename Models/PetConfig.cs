@@ -5,8 +5,8 @@ namespace GeminiCatPet.Models;
 
 public enum PetForm
 {
-    Gemini,
-    DeepSeek
+    FullBody,
+    DeskPeek
 }
 
 public enum PetExpression
@@ -56,7 +56,7 @@ public class TokenQuotaResult
 public class PetConfig
 {
     // Appearance & Window
-    public string CurrentForm { get; set; } = "gemini"; // "gemini" | "deepseek"
+    public string CurrentForm { get; set; } = "full"; // "full" (全身猫娘) | "peek" (趴桌45°仰望大头)
     public double PetScale { get; set; } = 1.0;
     public bool AlwaysOnTop { get; set; } = true;
     public bool ShowBottomHud { get; set; } = true;

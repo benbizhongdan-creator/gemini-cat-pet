@@ -68,7 +68,7 @@ public partial class SettingsWindow : Window
 
     private void SelectFormTag(string tag)
     {
-        string target = (tag ?? "gemini").Trim().ToLowerInvariant();
+        string target = string.Equals(tag, "peek", StringComparison.OrdinalIgnoreCase) ? "peek" : "full";
         foreach (ComboBoxItem item in CmbPetForm.Items)
         {
             if (string.Equals(item.Tag?.ToString(), target, StringComparison.OrdinalIgnoreCase))
@@ -81,7 +81,7 @@ public partial class SettingsWindow : Window
     }
 
     private string SelectedFormTag =>
-        (CmbPetForm.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "gemini";
+        (CmbPetForm.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "full";
 
     private void SelectProviderTag(string tag)
     {
