@@ -1,9 +1,14 @@
 @echo off
 chcp 65001 >nul
+set "EXE_V112=%~dp0bin\Release-v1.1.2\GeminiCatPet.exe"
 set "EXE_V111=%~dp0bin\Release-v1.1.1\GeminiCatPet.exe"
 set "EXE_V11=%~dp0bin\Release-v1.1.0\GeminiCatPet.exe"
 set "EXE_DEF=%~dp0bin\Release\net7.0-windows\GeminiCatPet.exe"
 
+if exist "%EXE_V112%" (
+    start "" "%EXE_V112%"
+    exit /b 0
+)
 if exist "%EXE_V111%" (
     start "" "%EXE_V111%"
     exit /b 0
