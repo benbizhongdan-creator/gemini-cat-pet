@@ -26,9 +26,24 @@ public partial class MainWindow : Window
     private PetConfig _config;
 
     private readonly Dictionary<PetForm, Dictionary<PetExpression, BitmapImage>> _spritesByForm = new();
+    private readonly Dictionary<IdleAnimationType, BitmapImage[]> _idleFrames = new();
     private PetForm _activeForm = PetForm.FullBody;
     private PetExpression _activeExpression = PetExpression.Normal;
     private bool _isBlinking = false;
+
+    // Choreographed Idle Animation Engine ("JOJO 欧拉 / 电锯猫变身 / 高达出击")
+    private DateTime _lastInteractionUtc = DateTime.UtcNow;
+    private IdleAnimationType _activeIdleAnim = IdleAnimationType.None;
+    private IdleAnimationType _lastPlayedIdleAnim = IdleAnimationType.None;
+    private double _idleAnimElapsed = 0;
+    private int _idleAnimPhase = -1;
+    private double _idleFxPulseCooldown = 0;
+    private double _idleLiftY = 0;
+    private double _idleTiltDeg = 0;
+    private double _idleScaleBoost = 1.0;
+    private double _idleShakeAmp = 0;
+    private double _idleShakeFreq = 58.0;
+    private bool _idleWasPeekForm = false;
 
     // Poke-rage state ("多戳会生气哈气")
     private readonly Queue<DateTime> _recentPokes = new();
@@ -103,9 +118,13 @@ public partial class MainWindow : Window
             RefreshSpriteVisual();
         };
 
-        // Live bottom HUD timers (1s countdown + 5min background token sync)
+        // Live bottom HUD timers (1s countdown + automatic idle animation check + 5min background token sync)
         _hudClockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _hudClockTimer.Tick += (_, _) => UpdateBottomHudCountdown();
+        _hudClockTimer.Tick += (_, _) =>
+        {
+            UpdateBottomHudCountdown();
+            CheckAutoIdleAnimationTrigger();
+        };
         _hudClockTimer.Start();
 
         _hudTokenRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
@@ -183,7 +202,39 @@ public partial class MainWindow : Window
 
         LoadFormFolder(PetForm.FullBody, "gemini");
         LoadFormFolder(PetForm.DeskPeek, "gemini_peek");
+        LoadIdleFrames(Path.Combine(spritesRoot, "idle"));
         RefreshSpriteVisual();
+    }
+
+    private void LoadIdleFrames(string idleDir)
+    {
+        BitmapImage? TryLoad(string file)
+        {
+            string full = Path.Combine(idleDir, file);
+            if (!File.Exists(full)) return null;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(full, UriKind.Absolute);
+            bmp.EndInit();
+            bmp.Freeze();
+            return bmp;
+        }
+
+        void Register(IdleAnimationType type, string p1, string p2, string p3)
+        {
+            var b1 = TryLoad(p1);
+            var b2 = TryLoad(p2);
+            var b3 = TryLoad(p3);
+            if (b1 != null && b2 != null && b3 != null)
+            {
+                _idleFrames[type] = new[] { b1, b2, b3 };
+            }
+        }
+
+        Register(IdleAnimationType.JojoOra, "jojo_1.png", "jojo_2.png", "jojo_3.png");
+        Register(IdleAnimationType.ChainsawTransform, "chainsaw_1.png", "chainsaw_2.png", "chainsaw_3.png");
+        Register(IdleAnimationType.GundamLaunch, "gundam_1.png", "gundam_2.png", "gundam_3.png");
     }
 
     private void ApplyVisualConfig()
@@ -296,6 +347,7 @@ public partial class MainWindow : Window
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("✦ 查看 Token 余量与下班倒计时", null, (_, _) => Dispatcher.Invoke(ToggleStatusCard));
         menu.Items.Add("🔄 切换形态（全身猫娘 ⇄ 趴桌仰望）", null, (_, _) => Dispatcher.Invoke(SwitchPetForm));
+        menu.Items.Add("🎬 播放随机待机动画", null, (_, _) => Dispatcher.Invoke(StartRandomIdleAnimation));
         menu.Items.Add("🐾 戳一下（随机台词 + 变脸）", null, (_, _) => Dispatcher.Invoke(() => PerformPoke(0)));
         menu.Items.Add(new Forms.ToolStripSeparator());
 
@@ -441,6 +493,8 @@ public partial class MainWindow : Window
 
     private void SwitchPetForm()
     {
+        StopIdleAnimation(resetToNormal: false);
+        _lastInteractionUtc = DateTime.UtcNow;
         _activeForm = _activeForm == PetForm.FullBody ? PetForm.DeskPeek : PetForm.FullBody;
         _config.CurrentForm = _activeForm == PetForm.DeskPeek ? "peek" : "full";
         _configService.Save(_config);
@@ -520,8 +574,22 @@ public partial class MainWindow : Window
         _vHop += aHop * dt;
         _hopY += _vHop * dt;
 
-        // 4. Angry hissing tremor vibration!
+        // 4. Choreographed Anime Idle Animation Update (JOJO / Chainsaw / Gundam)
+        if (_activeIdleAnim != IdleAnimationType.None)
+        {
+            UpdateIdleAnimationFrame(dt, now);
+        }
+        else
+        {
+            _idleLiftY *= Math.Pow(0.01, dt);
+            _idleTiltDeg *= Math.Pow(0.01, dt);
+            _idleScaleBoost += (1.0 - _idleScaleBoost) * Math.Min(1.0, dt * 12.0);
+            _idleShakeAmp = 0;
+        }
+
+        // 5. Angry hissing tremor OR Idle animation rumble (ORA-ORA / Chainsaw rev / Gundam boost!)
         double shakeX = 0;
+        double shakeY = 0;
         double angryBreathBoost = 0;
         if (_angryShakeRemaining > 0)
         {
@@ -529,30 +597,415 @@ public partial class MainWindow : Window
             double amp = 5.5 * Math.Min(1.0, _angryShakeRemaining * 2.2);
             shakeX = Math.Sin(now * 62.0) * amp;
         }
+        else if (_idleShakeAmp > 0.05)
+        {
+            shakeX = Math.Sin(now * _idleShakeFreq) * _idleShakeAmp;
+            shakeY = Math.Cos(now * _idleShakeFreq * 1.37) * (_idleShakeAmp * 0.45);
+        }
         if (_isAngryHissing)
         {
-            // Fast angry huffing breath while hissing!
             angryBreathBoost = Math.Sin(now * 14.0) * 0.025;
         }
 
-        // 5. Idle breathing
-        double breath = _config.EnableIdleBreathing && !_isAngryHissing ? Math.Sin(now * 2.5) * 0.016 : angryBreathBoost;
+        // 6. Idle breathing
+        double breath = _config.EnableIdleBreathing && !_isAngryHissing && _activeIdleAnim == IdleAnimationType.None
+            ? Math.Sin(now * 2.5) * 0.016
+            : angryBreathBoost;
 
         double scaleY = Math.Clamp(1.0 + _qY + breath, 0.62, 1.38);
         double scaleX = 1.0 / Math.Sqrt(scaleY);
 
-        PetScaleTransform.ScaleX = scaleX;
-        PetScaleTransform.ScaleY = scaleY;
+        PetScaleTransform.ScaleX = scaleX * _idleScaleBoost;
+        PetScaleTransform.ScaleY = scaleY * _idleScaleBoost;
         PetSkewTransform.AngleX = Math.Clamp(_skew, -18, 18);
-        PetRotateTransform.Angle = Math.Clamp(_skew * 0.35, -8, 8);
+        PetRotateTransform.Angle = Math.Clamp(_skew * 0.35 + _idleTiltDeg, -14, 14);
         PetTranslateTransform.X = shakeX;
-        PetTranslateTransform.Y = Math.Clamp(_hopY, -34, 14);
+        PetTranslateTransform.Y = Math.Clamp(_hopY + _idleLiftY + shakeY, -78, 16);
 
-        double shadowScale = Math.Clamp(scaleX * (1.0 + _hopY / 90.0), 0.72, 1.3);
+        double totalLift = _hopY + _idleLiftY;
+        double shadowScale = Math.Clamp(scaleX * (1.0 + totalLift / 110.0), 0.52, 1.3);
+        GroundShadow.Opacity = Math.Clamp(1.0 + totalLift / 95.0, 0.35, 1.0);
         GroundShadow.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
         GroundShadow.RenderTransform = new ScaleTransform(shadowScale, 1.0);
 
         UpdateFxParticles(dt, now);
+    }
+
+    // ==================== Choreographed Anime Idle Animation System ====================
+
+    private void CheckAutoIdleAnimationTrigger()
+    {
+        if (!_config.EnableIdleAnimations || _activeIdleAnim != IdleAnimationType.None || _isAngryHissing || _isDragging || _isMouseDown)
+            return;
+        if (_activeForm == PetForm.DeskPeek && !_config.AllowIdleAnimInPeekForm)
+            return;
+        if (_idleFrames.Count == 0)
+            return;
+
+        int interval = Math.Clamp(_config.IdleAnimationIntervalSec, 15, 600);
+        if ((DateTime.UtcNow - _lastInteractionUtc).TotalSeconds >= interval)
+        {
+            StartRandomIdleAnimation();
+        }
+    }
+
+    private void StartRandomIdleAnimation()
+    {
+        var pool = new List<IdleAnimationType>();
+        if (_idleFrames.ContainsKey(IdleAnimationType.JojoOra)) pool.Add(IdleAnimationType.JojoOra);
+        if (_idleFrames.ContainsKey(IdleAnimationType.ChainsawTransform)) pool.Add(IdleAnimationType.ChainsawTransform);
+        if (_idleFrames.ContainsKey(IdleAnimationType.GundamLaunch)) pool.Add(IdleAnimationType.GundamLaunch);
+        if (pool.Count == 0) return;
+
+        if (pool.Count > 1 && _lastPlayedIdleAnim != IdleAnimationType.None)
+        {
+            pool.Remove(_lastPlayedIdleAnim);
+        }
+        var picked = pool[_rng.Next(pool.Count)];
+        StartIdleAnimation(picked);
+    }
+
+    private void StartIdleAnimation(IdleAnimationType type)
+    {
+        if (!_idleFrames.TryGetValue(type, out var frames) || frames.Length < 3) return;
+
+        _lastInteractionUtc = DateTime.UtcNow;
+        _isAngryHissing = false;
+        _isBlinking = false;
+        _bubbleHideTimer.Stop();
+
+        _idleWasPeekForm = (_activeForm == PetForm.DeskPeek);
+        if (_idleWasPeekForm)
+        {
+            _activeForm = PetForm.FullBody;
+            ApplyVisualConfig();
+        }
+
+        _activeIdleAnim = type;
+        _lastPlayedIdleAnim = type;
+        _idleAnimElapsed = 0;
+        _idleAnimPhase = -1;
+        _idleFxPulseCooldown = 0;
+        _idleLiftY = 0;
+        _idleTiltDeg = 0;
+        _idleShakeAmp = 0;
+        // Scale up JOJO slightly so Gemini herself matches normal height while Star Platinum Cat towers above!
+        _idleScaleBoost = type == IdleAnimationType.JojoOra ? 1.24 : 1.04;
+
+        UpdateIdleAnimationFrame(0, _clock.Elapsed.TotalSeconds);
+    }
+
+    private void StopIdleAnimation(bool resetToNormal = true)
+    {
+        if (_activeIdleAnim == IdleAnimationType.None) return;
+
+        bool restorePeek = _idleWasPeekForm && resetToNormal;
+        _activeIdleAnim = IdleAnimationType.None;
+        _idleAnimElapsed = 0;
+        _idleAnimPhase = -1;
+        _idleShakeAmp = 0;
+        _idleLiftY = 0;
+        _idleTiltDeg = 0;
+        _idleScaleBoost = 1.0;
+        _idleWasPeekForm = false;
+        _lastInteractionUtc = DateTime.UtcNow;
+
+        if (restorePeek)
+        {
+            _activeForm = PetForm.DeskPeek;
+            ApplyVisualConfig();
+        }
+
+        if (resetToNormal)
+        {
+            _activeExpression = PetExpression.Normal;
+            RefreshSpriteVisual();
+            TriggerJellyBounce(intensity: 0.72, clickBias: 0, withHop: false);
+            var dur = TimeSpan.FromMilliseconds(260);
+            BubbleHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, dur));
+        }
+    }
+
+    private void UpdateIdleAnimationFrame(double dt, double now)
+    {
+        if (!_idleFrames.TryGetValue(_activeIdleAnim, out var frames))
+        {
+            StopIdleAnimation(resetToNormal: true);
+            return;
+        }
+
+        _idleAnimElapsed += dt;
+        _idleFxPulseCooldown -= dt;
+
+        if (_activeIdleAnim == IdleAnimationType.JojoOra)
+        {
+            // Phase 0 (0.0..1.35s): Stand Summon | Phase 1 (1.35..3.40s): Stand ORA-ORA | Phase 2 (3.40..5.20s): Point Finish
+            if (_idleAnimElapsed < 1.35)
+            {
+                if (_idleAnimPhase != 0)
+                {
+                    _idleAnimPhase = 0;
+                    PetImage.Source = frames[0];
+                    TriggerJellyBounce(intensity: 0.95, clickBias: 0, withHop: false);
+                    ShowIdleBubble("JOJO · 白金猫之星", "白金猫之星——现身吧！", System.Windows.Media.Color.FromRgb(109, 40, 217));
+                    SpawnComicEffect(ComicEffectType.JojoMenacing);
+                }
+                _idleShakeAmp = 0.8;
+                _idleShakeFreq = 35.0;
+            }
+            else if (_idleAnimElapsed < 3.40)
+            {
+                if (_idleAnimPhase != 1)
+                {
+                    _idleAnimPhase = 1;
+                    PetImage.Source = frames[1];
+                    TriggerJellyBounce(intensity: 1.05, clickBias: -0.35, withHop: false);
+                    ShowIdleBubble("JOJO · 欧拉连打", "オラオラオラオラオラ——！！", System.Windows.Media.Color.FromRgb(126, 34, 206));
+                }
+                _idleShakeAmp = 3.8;
+                _idleShakeFreq = 68.0;
+                if (_idleFxPulseCooldown <= 0)
+                {
+                    _idleFxPulseCooldown = 0.24;
+                    SpawnJojoOraBurst();
+                }
+            }
+            else if (_idleAnimElapsed < 5.20)
+            {
+                if (_idleAnimPhase != 2)
+                {
+                    _idleAnimPhase = 2;
+                    PetImage.Source = frames[2];
+                    _idleShakeAmp = 0;
+                    TriggerJellyBounce(intensity: 0.88, clickBias: 0.3, withHop: true);
+                    ShowIdleBubble("JOJO · やれやれだぜ", "真是够了……离下班又近了一秒喵。", System.Windows.Media.Color.FromRgb(91, 33, 182));
+                    SpawnComicEffect(ComicEffectType.Sparkles);
+                }
+            }
+            else
+            {
+                StopIdleAnimation(resetToNormal: true);
+            }
+        }
+        else if (_activeIdleAnim == IdleAnimationType.ChainsawTransform)
+        {
+            // Phase 0 (0.0..1.20s): Grab Ring | Phase 1 (1.20..2.30s): Yank Cord! | Phase 2 (2.30..5.10s): Chainsaw Cat-Devil!
+            if (_idleAnimElapsed < 1.20)
+            {
+                if (_idleAnimPhase != 0)
+                {
+                    _idleAnimPhase = 0;
+                    PetImage.Source = frames[0];
+                    TriggerJellyBounce(intensity: 0.85, clickBias: 0.15, withHop: false);
+                    ShowIdleBubble("电锯人 · 拉绳就位", "摸鱼能量蓄满……抓紧胸口启动拉环！", System.Windows.Media.Color.FromRgb(190, 24, 93));
+                }
+                _idleShakeAmp = 0;
+            }
+            else if (_idleAnimElapsed < 2.30)
+            {
+                if (_idleAnimPhase != 1)
+                {
+                    _idleAnimPhase = 1;
+                    PetImage.Source = frames[1];
+                    _vSkew = -140.0;
+                    TriggerJellyBounce(intensity: 1.15, clickBias: -0.5, withHop: false);
+                    ShowIdleBubble("电锯人 · 拉绳点火", "拉——！！嗡嗡嗡启动！！⚡", System.Windows.Media.Color.FromRgb(220, 38, 38));
+                    SpawnChainsawSparks(burstCount: 5);
+                }
+                _idleShakeAmp = 2.6;
+                _idleShakeFreq = 56.0;
+            }
+            else if (_idleAnimElapsed < 5.10)
+            {
+                if (_idleAnimPhase != 2)
+                {
+                    _idleAnimPhase = 2;
+                    PetImage.Source = frames[2];
+                    TriggerJellyBounce(intensity: 1.22, clickBias: 0, withHop: true);
+                    ShowIdleBubble("电锯猫恶魔参上！", "嗡嗡嗡！！区区需求全给你锯成碎片！！", System.Windows.Media.Color.FromRgb(234, 88, 12));
+                    SpawnChainsawSparks(burstCount: 6);
+                }
+                _idleShakeAmp = 3.1;
+                _idleShakeFreq = 78.0;
+                if (_idleFxPulseCooldown <= 0)
+                {
+                    _idleFxPulseCooldown = 0.28;
+                    SpawnChainsawSparks(burstCount: 3);
+                }
+            }
+            else
+            {
+                StopIdleAnimation(resetToNormal: true);
+            }
+        }
+        else if (_activeIdleAnim == IdleAnimationType.GundamLaunch)
+        {
+            // Phase 0 (0.0..1.20s): Catapult Crouch | Phase 1 (1.20..2.35s): Ignition + Newtype Flash | Phase 2 (2.35..5.05s): Real Launch Flight Arc!
+            if (_idleAnimElapsed < 1.20)
+            {
+                if (_idleAnimPhase != 0)
+                {
+                    _idleAnimPhase = 0;
+                    PetImage.Source = frames[0];
+                    _qY = -0.15;
+                    ShowIdleBubble("高达 · 弹射就位", "Gemini 猫猫，弹射轨道准备就绪！", System.Windows.Media.Color.FromRgb(185, 28, 28));
+                }
+                _idleShakeAmp = 0.6;
+                _idleShakeFreq = 40.0;
+            }
+            else if (_idleAnimElapsed < 2.35)
+            {
+                if (_idleAnimPhase != 1)
+                {
+                    _idleAnimPhase = 1;
+                    PetImage.Source = frames[1];
+                    TriggerJellyBounce(intensity: 1.0, clickBias: 0.25, withHop: false);
+                    ShowIdleBubble("高达 · 新人类闪光⚡", "推进器点火——Gemini 猫猫，出击！", System.Windows.Media.Color.FromRgb(220, 38, 38));
+                    SpawnComicEffect(ComicEffectType.GundamNewtype);
+                }
+                _idleShakeAmp = 3.0;
+                _idleShakeFreq = 64.0;
+                if (_idleFxPulseCooldown <= 0)
+                {
+                    _idleFxPulseCooldown = 0.22;
+                    SpawnGundamBoosterTrail();
+                }
+            }
+            else if (_idleAnimElapsed < 5.05)
+            {
+                if (_idleAnimPhase != 2)
+                {
+                    _idleAnimPhase = 2;
+                    PetImage.Source = frames[2];
+                    _idleShakeAmp = 0.9;
+                    _idleShakeFreq = 45.0;
+                    ShowIdleBubble("高达 · 三倍速出击！", "推进巡航中～前方目标：18:00 准点下班！", System.Windows.Media.Color.FromRgb(37, 99, 235));
+                }
+
+                // Smooth upward takeoff -> buoyant midair glide -> gentle landing arc!
+                double t = (_idleAnimElapsed - 2.35) / 2.70; // 0..1
+                if (t < 0.22)
+                {
+                    double ease = 1.0 - Math.Pow(1.0 - t / 0.22, 2.0);
+                    _idleLiftY = -48.0 * ease;
+                    _idleTiltDeg = 5.5 * ease;
+                }
+                else if (t < 0.80)
+                {
+                    _idleLiftY = -48.0 + Math.Sin(now * 6.5) * 6.0;
+                    _idleTiltDeg = 5.5 + Math.Sin(now * 5.0) * 1.8;
+                }
+                else
+                {
+                    double easeDown = (t - 0.80) / 0.20;
+                    _idleLiftY = -48.0 * (1.0 - easeDown * easeDown);
+                    _idleTiltDeg = 5.5 * (1.0 - easeDown);
+                }
+
+                if (_idleFxPulseCooldown <= 0)
+                {
+                    _idleFxPulseCooldown = 0.20;
+                    SpawnGundamBoosterTrail();
+                }
+            }
+            else
+            {
+                StopIdleAnimation(resetToNormal: true);
+            }
+        }
+    }
+
+    private void ShowIdleBubble(string tag, string text, System.Windows.Media.Color tagColor)
+    {
+        BubbleTagText.Text = tag;
+        BubbleTagBorder.Background = new SolidColorBrush(tagColor);
+        BubbleAiBadge.Visibility = Visibility.Collapsed;
+        BubbleContentText.Text = text;
+
+        var dur = TimeSpan.FromMilliseconds(200);
+        BubbleHost.BeginAnimation(OpacityProperty, new DoubleAnimation(1.0, dur));
+        BubbleScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.86, 1.0, dur));
+        BubbleScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.86, 1.0, dur));
+        BubbleSlide.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10, 0, dur));
+    }
+
+    private void SpawnJojoOraBurst()
+    {
+        double w = FxCanvas.Width, h = FxCanvas.Height;
+        string[] texts = { "オラ!", "🐾", "オラァ!", "💥" };
+        for (int i = 0; i < 2; i++)
+        {
+            string sym = texts[_rng.Next(texts.Length)];
+            var col = i == 0
+                ? System.Windows.Media.Color.FromRgb(192, 132, 252)
+                : System.Windows.Media.Color.FromRgb(244, 114, 182);
+            var tb = new TextBlock
+            {
+                Text = sym,
+                FontFamily = new System.Windows.Media.FontFamily("Meiryo, Microsoft YaHei UI"),
+                FontSize = 15 + _rng.Next(6),
+                FontWeight = FontWeights.Black,
+                Foreground = new SolidColorBrush(col),
+                Effect = new DropShadowEffect { Color = System.Windows.Media.Color.FromRgb(30, 10, 52), BlurRadius = 5, ShadowDepth = 1 }
+            };
+            double sx = w * 0.14 + _rng.NextDouble() * w * 0.28;
+            double sy = h * 0.16 + _rng.NextDouble() * h * 0.34;
+            AddParticle(tb, sx, sy, -55 - _rng.NextDouble() * 35, (_rng.NextDouble() - 0.5) * 28, 0.72);
+        }
+    }
+
+    private void SpawnChainsawSparks(int burstCount)
+    {
+        double w = FxCanvas.Width, h = FxCanvas.Height;
+        string[] syms = { "⚡", "✦", "💥", "★" };
+        System.Windows.Media.Color[] cols =
+        {
+            System.Windows.Media.Color.FromRgb(251, 146, 60),
+            System.Windows.Media.Color.FromRgb(253, 224, 71),
+            System.Windows.Media.Color.FromRgb(248, 113, 113),
+        };
+        for (int i = 0; i < burstCount; i++)
+        {
+            var col = cols[i % cols.Length];
+            var tb = new TextBlock
+            {
+                Text = syms[_rng.Next(syms.Length)],
+                FontSize = 14 + _rng.Next(7),
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(col),
+                Effect = new DropShadowEffect { Color = col, BlurRadius = 8, ShadowDepth = 0 }
+            };
+            double sx = w * 0.18 + _rng.NextDouble() * w * 0.64;
+            double sy = h * 0.25 + _rng.NextDouble() * h * 0.35;
+            AddParticle(tb, sx, sy, (_rng.NextDouble() - 0.5) * 75, -30 - _rng.NextDouble() * 35, 0.85);
+        }
+    }
+
+    private void SpawnGundamBoosterTrail()
+    {
+        double w = FxCanvas.Width, h = FxCanvas.Height;
+        string[] syms = { "✦", "✧", "●", "⚡" };
+        System.Windows.Media.Color[] cols =
+        {
+            System.Windows.Media.Color.FromRgb(56, 189, 248),
+            System.Windows.Media.Color.FromRgb(244, 114, 182),
+            System.Windows.Media.Color.FromRgb(186, 230, 253),
+        };
+        for (int i = 0; i < 2; i++)
+        {
+            var col = cols[_rng.Next(cols.Length)];
+            var tb = new TextBlock
+            {
+                Text = syms[_rng.Next(syms.Length)],
+                FontSize = 13 + _rng.Next(6),
+                FontWeight = FontWeights.Bold,
+                Foreground = new SolidColorBrush(col),
+                Effect = new DropShadowEffect { Color = col, BlurRadius = 9, ShadowDepth = 0 }
+            };
+            double sx = w * 0.22 + _rng.NextDouble() * w * 0.20;
+            double sy = h * 0.62 + _rng.NextDouble() * h * 0.16 + _idleLiftY;
+            AddParticle(tb, sx, sy, -48 - _rng.NextDouble() * 25, 34 + _rng.NextDouble() * 22, 0.78);
+        }
     }
 
     private void TriggerJellyBounce(double intensity = 1.0, double clickBias = 0.0, bool withHop = false)
@@ -569,7 +1022,7 @@ public partial class MainWindow : Window
     private void TriggerNaturalBlink()
     {
         _blinkTimer.Interval = TimeSpan.FromSeconds(3.2 + _rng.NextDouble() * 3.0);
-        if (!_config.EnableAutoBlink || _activeExpression != PetExpression.Normal || _isDragging || _isAngryHissing)
+        if (!_config.EnableAutoBlink || _activeExpression != PetExpression.Normal || _isDragging || _isAngryHissing || _activeIdleAnim != IdleAnimationType.None)
             return;
 
         _isBlinking = true;
@@ -613,6 +1066,12 @@ public partial class MainWindow : Window
 
     private void PetImage_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        _lastInteractionUtc = DateTime.UtcNow;
+        if (_activeIdleAnim != IdleAnimationType.None)
+        {
+            StopIdleAnimation(resetToNormal: false);
+            RefreshSpriteVisual();
+        }
         if (e.ClickCount == 2)
         {
             _isMouseDown = false;
@@ -698,6 +1157,8 @@ public partial class MainWindow : Window
 
     private void PerformPoke(double clickBias)
     {
+        _lastInteractionUtc = DateTime.UtcNow;
+        if (_activeIdleAnim != IdleAnimationType.None) StopIdleAnimation(resetToNormal: false);
         DateTime nowUtc = DateTime.UtcNow;
         _recentPokes.Enqueue(nowUtc);
         while (_recentPokes.Count > 0 && (nowUtc - _recentPokes.Peek()).TotalSeconds > 9.0)
@@ -758,6 +1219,8 @@ public partial class MainWindow : Window
 
     private void TriggerSpecificExpression(PetExpression expr)
     {
+        _lastInteractionUtc = DateTime.UtcNow;
+        if (_activeIdleAnim != IdleAnimationType.None) StopIdleAnimation(resetToNormal: false);
         if (expr == PetExpression.Normal)
         {
             HideBubbleAndResetFace();
@@ -1100,6 +1563,10 @@ public partial class MainWindow : Window
     private void MenuOpenStatus_Click(object sender, RoutedEventArgs e) => ToggleStatusCard();
     private void MenuSwitchForm_Click(object sender, RoutedEventArgs e) => SwitchPetForm();
     private void MenuPoke_Click(object sender, RoutedEventArgs e) => PerformPoke(0);
+    private void MenuIdleJojo_Click(object sender, RoutedEventArgs e) => StartIdleAnimation(IdleAnimationType.JojoOra);
+    private void MenuIdleChainsaw_Click(object sender, RoutedEventArgs e) => StartIdleAnimation(IdleAnimationType.ChainsawTransform);
+    private void MenuIdleGundam_Click(object sender, RoutedEventArgs e) => StartIdleAnimation(IdleAnimationType.GundamLaunch);
+    private void MenuIdleRandom_Click(object sender, RoutedEventArgs e) => StartRandomIdleAnimation();
     private void MenuFaceHiss_Click(object sender, RoutedEventArgs e) => TriggerSpecificExpression(PetExpression.AngryHiss);
     private void MenuFaceRohan_Click(object sender, RoutedEventArgs e) => TriggerSpecificExpression(PetExpression.JojoRohan);
     private void MenuFaceDio_Click(object sender, RoutedEventArgs e) => TriggerSpecificExpression(PetExpression.JojoDio);

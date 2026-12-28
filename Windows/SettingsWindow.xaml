@@ -136,6 +136,23 @@
 
                         <Separator Background="#3E3363" Margin="0,12"/>
 
+                        <TextBlock Text="动漫待机动画（JOJO 欧拉 / 电锯猫变身 / 高达出击）" FontWeight="Bold" Foreground="#C4B5FD" Margin="0,0,0,6"/>
+                        <Grid Margin="0,0,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <CheckBox x:Name="ChkEnableIdleAnims" Grid.Column="0" VerticalAlignment="Center" Content="🎬 开启定时自动待机动画演出"/>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="空闲触发间隔（秒）" FontSize="11.5" Margin="0,0,0,3"/>
+                                <TextBox x:Name="TxtIdleInterval" Style="{StaticResource DarkTextBox}"/>
+                            </StackPanel>
+                        </Grid>
+                        <CheckBox x:Name="ChkIdleInPeekForm" Content="处于趴桌大头形态时，也临时切回全身播放待机动画"/>
+
+                        <Separator Background="#3E3363" Margin="0,12"/>
+
                         <TextBlock Text="启用的动漫台词 &amp; 变脸包" FontWeight="Bold" Foreground="#C4B5FD" Margin="0,0,0,6"/>
                         <WrapPanel>
                             <CheckBox x:Name="ChkPackJojo" Content="JOJO（岸边露伴 / DIO）" Margin="0,4,18,4"/>

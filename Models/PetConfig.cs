@@ -22,6 +22,14 @@ public enum PetExpression
     CsmDenjiPower
 }
 
+public enum IdleAnimationType
+{
+    None,
+    JojoOra,
+    ChainsawTransform,
+    GundamLaunch
+}
+
 public enum ComicEffectType
 {
     None,
@@ -65,6 +73,9 @@ public class PetConfig
     public double WindowTop { get; set; } = -1;
     public bool EnableIdleBreathing { get; set; } = true;
     public bool EnableAutoBlink { get; set; } = true;
+    public bool EnableIdleAnimations { get; set; } = true;
+    public int IdleAnimationIntervalSec { get; set; } = 50;
+    public bool AllowIdleAnimInPeekForm { get; set; } = false;
     public int RagePokeThreshold { get; set; } = 6;
 
     // Off-work Countdown

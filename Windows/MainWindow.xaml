@@ -18,6 +18,13 @@
             <MenuItem Header="✦ 查看 Token 余量 &amp; 下班倒计时" Click="MenuOpenStatus_Click" FontWeight="SemiBold"/>
             <MenuItem x:Name="MenuSwitchForm" Header="🔄 切换形态（全身猫娘 ⇄ 趴桌仰望大头）" Click="MenuSwitchForm_Click" FontWeight="SemiBold"/>
             <MenuItem Header="🐾 戳一下（随机台词 + 动漫变脸）" Click="MenuPoke_Click"/>
+            <MenuItem Header="🎬 待机动画点播">
+                <MenuItem Header="👊 JOJO · 承太郎与白金猫之星欧拉" Click="MenuIdleJojo_Click"/>
+                <MenuItem Header="🪚 电锯人 · 拉绳变身电锯猫恶魔" Click="MenuIdleChainsaw_Click"/>
+                <MenuItem Header="🚀 高达 · 弹射出击状态" Click="MenuIdleGundam_Click"/>
+                <Separator/>
+                <MenuItem Header="🎲 随机演一段待机动画" Click="MenuIdleRandom_Click"/>
+            </MenuItem>
             <Separator/>
             <MenuItem Header="🎭 趣味表情与动作点播">
                 <MenuItem Header="😾 炸毛哈气「哈——！！别戳啦！」" Click="MenuFaceHiss_Click"/>

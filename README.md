@@ -4,6 +4,7 @@
 
 ![Gemini 全身猫娘形态 9 套表情预览](docs/preview_gemini.png)
 ![Gemini 趴桌 45° 仰望大头形态 9 套表情预览](docs/preview_gemini_peek.png)
+![动漫待机动画全 9 帧预览](docs/preview_idle_anims.png)
 
 ## 快速启动
 

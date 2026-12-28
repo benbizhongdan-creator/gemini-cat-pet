@@ -90,5 +90,6 @@ public class ConfigService
             ? "peek"
             : "full";
         cfg.RagePokeThreshold = Math.Clamp(cfg.RagePokeThreshold, 3, 20);
+        cfg.IdleAnimationIntervalSec = Math.Clamp(cfg.IdleAnimationIntervalSec, 15, 600);
     }
 }

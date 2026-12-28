@@ -41,6 +41,9 @@ public partial class SettingsWindow : Window
         ChkTopmost.IsChecked = c.AlwaysOnTop;
         ChkBreathing.IsChecked = c.EnableIdleBreathing;
         ChkAutoBlink.IsChecked = c.EnableAutoBlink;
+        ChkEnableIdleAnims.IsChecked = c.EnableIdleAnimations;
+        TxtIdleInterval.Text = Math.Clamp(c.IdleAnimationIntervalSec, 15, 600).ToString();
+        ChkIdleInPeekForm.IsChecked = c.AllowIdleAnimInPeekForm;
         ChkPackJojo.IsChecked = c.EnableJojoPack;
         ChkPackGundam.IsChecked = c.EnableGundamPack;
         ChkPackCsm.IsChecked = c.EnableChainsawManPack;
@@ -141,6 +144,7 @@ public partial class SettingsWindow : Window
         long remain = long.TryParse(TxtLocalRemain.Text.Trim(), out long r) && r >= 0 ? r : 786_420;
         int maxTok = int.TryParse(TxtAiMaxTokens.Text.Trim(), out int mt) ? Math.Clamp(mt, 24, 120) : 48;
         int rageTh = int.TryParse(TxtRageThreshold.Text.Trim(), out int rt) ? Math.Clamp(rt, 3, 20) : 6;
+        int idleSec = int.TryParse(TxtIdleInterval.Text.Trim(), out int isec) ? Math.Clamp(isec, 15, 600) : 50;
 
         return new PetConfig
         {
@@ -160,6 +164,9 @@ public partial class SettingsWindow : Window
             AlwaysOnTop = ChkTopmost.IsChecked == true,
             EnableIdleBreathing = ChkBreathing.IsChecked == true,
             EnableAutoBlink = ChkAutoBlink.IsChecked == true,
+            EnableIdleAnimations = ChkEnableIdleAnims.IsChecked == true,
+            IdleAnimationIntervalSec = idleSec,
+            AllowIdleAnimInPeekForm = ChkIdleInPeekForm.IsChecked == true,
 
             EnableJojoPack = ChkPackJojo.IsChecked == true,
             EnableGundamPack = ChkPackGundam.IsChecked == true,
