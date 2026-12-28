@@ -86,5 +86,9 @@ public class ConfigService
         if (string.IsNullOrWhiteSpace(cfg.OffWorkTime)) cfg.OffWorkTime = "18:00";
         if (string.IsNullOrWhiteSpace(cfg.WorkStartTime)) cfg.WorkStartTime = "09:00";
         if (string.IsNullOrWhiteSpace(cfg.TokenProvider)) cfg.TokenProvider = "demo";
+        cfg.CurrentForm = string.Equals(cfg.CurrentForm, "deepseek", StringComparison.OrdinalIgnoreCase)
+            ? "deepseek"
+            : "gemini";
+        cfg.RagePokeThreshold = Math.Clamp(cfg.RagePokeThreshold, 3, 20);
     }
 }

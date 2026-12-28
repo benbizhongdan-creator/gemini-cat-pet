@@ -132,8 +132,79 @@ public class QuoteService
         return PopFromShuffleBag(config);
     }
 
-    public PetQuote GetQuoteForExpression(PetExpression expr)
+    private static readonly string[] GeminiWarningLines =
     {
+        "喂！再一直戳的话，本猫可要炸毛哈气了喵！💢",
+        "差不多得了啊喂！猫耳朵都要被你戳平啦！💢",
+        "警告！再戳一下就要触发猫猫哈气防御模式了喵！💢",
+    };
+
+    private static readonly string[] DeepSeekWarningLines =
+    {
+        "唔…再一直戳的话，鲸鱼女仆也要生气哈气了哦！💢",
+        "停手停手！女仆发带都要被你戳歪啦！💢",
+        "警告！冷静值即将归零，再戳就要炸毛了哦！💢",
+    };
+
+    private static readonly string[] GeminiAngryHissLines =
+    {
+        "哈——！！别戳啦！！再戳连你的 Token 一起咬碎喵！！💢",
+        "哈——！！（全身炸毛）放开你的鼠标指针！本猫不伺候啦！！💢",
+        "哈——！！戳戳戳，你是把本猫当解压捏捏乐了吗？！快停手！！💢",
+        "哈——！！还戳？！小心本猫施法让你今晚加班两小时！！（才怪）💢",
+    };
+
+    private static readonly string[] DeepSeekAngryHissLines =
+    {
+        "哈——！！别再戳啦！！鲸鱼女仆也是会咬人的！！💢",
+        "哈——！！（尾巴炸毛）服务器繁忙！请停止戳戳！！💢",
+        "哈——！！就算脾气再好，连戳这么多下也要哈气反击啦！！💢",
+        "哈——！！停手停手！！再戳就只输出“思考中…”不理你啦！！💢",
+    };
+
+    public PetQuote GetWarningQuote(PetForm form)
+    {
+        var arr = form == PetForm.DeepSeek ? DeepSeekWarningLines : GeminiWarningLines;
+        return new PetQuote
+        {
+            Category = form == PetForm.DeepSeek ? "DeepSeek · 警告" : "Gemini · 警告",
+            Expression = PetExpression.JojoRohan,
+            Effect = ComicEffectType.AngryHiss,
+            Text = arr[_rng.Next(arr.Length)]
+        };
+    }
+
+    public PetQuote GetAngryHissQuote(PetForm form, bool escalated = false)
+    {
+        if (escalated)
+        {
+            return new PetQuote
+            {
+                Category = "炸毛哈气 MAX",
+                Expression = PetExpression.AngryHiss,
+                Effect = ComicEffectType.AngryHiss,
+                Text = form == PetForm.DeepSeek
+                    ? "哈——！！还敢继续戳？！我要把你的鼠标指针吞掉啦！！💢"
+                    : "哈——！！还敢戳？！信不信本猫一口咬住你的鼠标指针喵！！💢"
+            };
+        }
+
+        var arr = form == PetForm.DeepSeek ? DeepSeekAngryHissLines : GeminiAngryHissLines;
+        return new PetQuote
+        {
+            Category = "炸毛哈气",
+            Expression = PetExpression.AngryHiss,
+            Effect = ComicEffectType.AngryHiss,
+            Text = arr[_rng.Next(arr.Length)]
+        };
+    }
+
+    public PetQuote GetQuoteForExpression(PetExpression expr, PetForm form = PetForm.Gemini)
+    {
+        if (expr == PetExpression.AngryHiss)
+        {
+            return GetAngryHissQuote(form, escalated: false);
+        }
         var matches = BuiltInQuotes.Where(q => q.Expression == expr).ToList();
         if (matches.Count > 0)
         {

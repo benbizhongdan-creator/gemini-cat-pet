@@ -102,14 +102,35 @@
 
                         <Separator Background="#3E3363" Margin="0,12"/>
 
-                        <TextBlock Text="桌宠外观与动作" FontWeight="Bold" Foreground="#C4B5FD" Margin="0,0,0,8"/>
+                        <TextBlock Text="桌宠形态、外观与系统集成" FontWeight="Bold" Foreground="#C4B5FD" Margin="0,0,0,8"/>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="当前桌宠形态（支持随时一键切换）" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="CmbPetForm" Height="32" FontSize="12.5" Foreground="#1A162B">
+                                    <ComboBoxItem Tag="gemini" Foreground="#1A162B" Content="🐱 Gemini 紫发猫娘（异瞳连帽卫衣）"/>
+                                    <ComboBoxItem Tag="deepseek" Foreground="#1A162B" Content="🐋 DeepSeek 蓝发鲸鱼女仆（高清非像素）"/>
+                                </ComboBox>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="连戳生气阈值（次）" Margin="0,0,0,4"/>
+                                <TextBox x:Name="TxtRageThreshold" Style="{StaticResource DarkTextBox}"/>
+                            </StackPanel>
+                        </Grid>
+
                         <DockPanel Margin="0,0,0,4">
                             <TextBlock Text="桌宠大小缩放"/>
                             <TextBlock x:Name="TxtScaleValue" DockPanel.Dock="Right" HorizontalAlignment="Right" Text="100%" Foreground="#FBBF24" FontWeight="Bold"/>
                         </DockPanel>
                         <Slider x:Name="SliderScale" Minimum="0.6" Maximum="1.6" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="SliderScale_ValueChanged" Margin="0,0,0,8"/>
 
-                        <CheckBox x:Name="ChkTopmost" Content="始终置顶显示在其他窗口上方"/>
+                        <CheckBox x:Name="ChkShowBottomHud" Content="📊 在桌宠下方常驻显示实时下班倒计时与 Token 余量"/>
+                        <CheckBox x:Name="ChkAutoStart" Content="🚀 开机自动启动 Gemini 猫娘桌宠（Windows 启动项）"/>
+                        <CheckBox x:Name="ChkTopmost" Content="📌 始终置顶显示在其他窗口上方"/>
                         <CheckBox x:Name="ChkBreathing" Content="开启待机轻呼吸 Q 弹微动"/>
                         <CheckBox x:Name="ChkAutoBlink" Content="开启待机自然眨眼动画"/>
 

@@ -14,6 +14,7 @@ public partial class StatusCardWindow : Window
     private readonly TokenQuotaService _tokenService;
     private readonly Action _openSettings;
     private readonly Action _pokePet;
+    private readonly Action<TokenQuotaResult>? _onTokenUpdated;
     private readonly DispatcherTimer _tickTimer;
     private bool _allowClose = false;
     private double _lastWorkRatio = 0;
@@ -23,13 +24,15 @@ public partial class StatusCardWindow : Window
         Func<PetConfig> getConfig,
         TokenQuotaService tokenService,
         Action openSettings,
-        Action pokePet)
+        Action pokePet,
+        Action<TokenQuotaResult>? onTokenUpdated = null)
     {
         InitializeComponent();
         _getConfig = getConfig;
         _tokenService = tokenService;
         _openSettings = openSettings;
         _pokePet = pokePet;
+        _onTokenUpdated = onTokenUpdated;
 
         _tickTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _tickTimer.Tick += (_, _) => UpdateCountdownUi();
@@ -113,6 +116,7 @@ public partial class StatusCardWindow : Window
         try
         {
             var res = await _tokenService.QueryAsync(_getConfig());
+            _onTokenUpdated?.Invoke(res);
             TxtProviderName.Text = res.ProviderDisplayName;
             TxtTokenPrimary.Text = res.PrimaryValueText;
             TxtTokenPrimary.Foreground = res.Success

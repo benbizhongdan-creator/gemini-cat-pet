@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="Gemini 猫娘桌宠"
         Width="380"
-        Height="400"
+        Height="446"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -16,20 +16,25 @@
     <Window.ContextMenu>
         <ContextMenu x:Name="PetContextMenu" FontFamily="Microsoft YaHei UI" FontSize="12.5">
             <MenuItem Header="✦ 查看 Token 余量 &amp; 下班倒计时" Click="MenuOpenStatus_Click" FontWeight="SemiBold"/>
+            <MenuItem x:Name="MenuSwitchForm" Header="🔄 切换形态（Gemini 猫娘 ⇄ DeepSeek 鲸鱼女仆）" Click="MenuSwitchForm_Click" FontWeight="SemiBold"/>
             <MenuItem Header="🐾 戳一下（随机台词 + 动漫变脸）" Click="MenuPoke_Click"/>
             <Separator/>
-            <MenuItem Header="🎭 趣味五官变脸点播">
+            <MenuItem Header="🎭 趣味表情与动作点播">
+                <MenuItem Header="😾 炸毛哈气「哈——！！别戳啦！」" Click="MenuFaceHiss_Click"/>
+                <Separator/>
                 <MenuItem Header="JOJO · 岸边露伴「但是，我拒绝！」" Click="MenuFaceRohan_Click"/>
                 <MenuItem Header="JOJO · DIO「我不做人啦！」" Click="MenuFaceDio_Click"/>
                 <MenuItem Header="高达 · 新人类「三倍速！」" Click="MenuFaceGundam_Click"/>
                 <MenuItem Header="电锯人 · 玛奇玛「支配之眼」" Click="MenuFaceMakima_Click"/>
                 <MenuItem Header="电锯人 · 帕瓦/电次「鲨鱼牙」" Click="MenuFacePower_Click"/>
-                <MenuItem Header="元气猫猫 · Q弹开心 (^ω^)" Click="MenuFaceHappy_Click"/>
+                <MenuItem Header="软萌开心 (^ω^)" Click="MenuFaceHappy_Click"/>
                 <Separator/>
-                <MenuItem Header="恢复默认元气异瞳" Click="MenuFaceNormal_Click"/>
+                <MenuItem Header="恢复默认表情" Click="MenuFaceNormal_Click"/>
             </MenuItem>
             <Separator/>
+            <MenuItem x:Name="MenuShowHud" Header="📊 底部实时显示下班与 Token 栏" IsCheckable="True" IsChecked="True" Click="MenuShowHud_Click"/>
             <MenuItem x:Name="MenuTopmost" Header="📌 始终置顶" IsCheckable="True" IsChecked="True" Click="MenuTopmost_Click"/>
+            <MenuItem x:Name="MenuAutoStart" Header="🚀 开机自启" IsCheckable="True" IsChecked="False" Click="MenuAutoStart_Click"/>
             <MenuItem Header="⚙ 设置（API / 18:00下班 / AI台词）" Click="MenuOpenSettings_Click"/>
             <MenuItem Header="↺ 重置到桌面右下角" Click="MenuResetPos_Click"/>
             <Separator/>
@@ -41,9 +46,10 @@
         <Grid.RowDefinitions>
             <RowDefinition Height="138"/>
             <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
 
-        <!-- Floating Speech Bubble (Row 0) -->
+        <!-- Row 0: Floating Speech Bubble -->
         <Grid x:Name="BubbleHost"
               Grid.Row="0"
               VerticalAlignment="Bottom"
@@ -60,7 +66,8 @@
             </Grid.RenderTransform>
 
             <StackPanel HorizontalAlignment="Center">
-                <Border MaxWidth="330"
+                <Border x:Name="BubbleBorder"
+                        MaxWidth="334"
                         CornerRadius="16"
                         Padding="13,9,13,10"
                         Background="#EB201B35"
@@ -123,14 +130,14 @@
             </StackPanel>
         </Grid>
 
-        <!-- Pet Character & Comic FX Area (Row 1) -->
+        <!-- Row 1: Pet Character & Comic FX Area -->
         <Grid x:Name="PetStage"
               Grid.Row="1"
               HorizontalAlignment="Center"
               VerticalAlignment="Bottom"
-              Width="250"
-              Height="248"
-              Margin="0,0,0,8"
+              Width="264"
+              Height="242"
+              Margin="0,0,0,2"
               ClipToBounds="False">
 
             <!-- Soft Ground Shadow Ellipse -->
@@ -175,32 +182,33 @@
                 </Image.RenderTransform>
             </Image>
 
-            <!-- Comic VFX Overlay Layer (JOJO ゴゴゴゴ / Gundam ⚡ / CSM / Sparkles) -->
+            <!-- Comic VFX Overlay Layer -->
             <Canvas x:Name="FxCanvas"
-                    Width="250"
-                    Height="248"
+                    Width="264"
+                    Height="242"
                     IsHitTestVisible="False"
                     ClipToBounds="False"/>
 
-            <!-- Hover Mini Action Pill Buttons (Open Status Card + Settings) -->
+            <!-- Hover Mini Action Pill Buttons -->
             <StackPanel x:Name="HoverActions"
                         Orientation="Vertical"
                         HorizontalAlignment="Right"
                         VerticalAlignment="Center"
-                        Margin="0,24,2,0"
+                        Margin="0,12,2,0"
                         Opacity="0">
+                <!-- Open Full Status Card -->
                 <Button x:Name="BtnStatusCard"
-                        Width="34"
-                        Height="34"
-                        Margin="0,0,0,7"
-                        ToolTip="查看 Token 余量 &amp; 下班倒计时（也可双击小猫）"
+                        Width="32"
+                        Height="32"
+                        Margin="0,0,0,6"
+                        ToolTip="查看 Token 余量 &amp; 下班倒计时详情（也可双击桌宠）"
                         Click="BtnStatusCard_Click"
                         Cursor="Hand">
                     <Button.Template>
                         <ControlTemplate TargetType="Button">
                             <Border x:Name="pill"
-                                    CornerRadius="17"
-                                    BorderThickness="1.5"
+                                    CornerRadius="16"
+                                    BorderThickness="1.4"
                                     BorderBrush="#E9D5FF">
                                 <Border.Background>
                                     <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
@@ -212,7 +220,7 @@
                                     <DropShadowEffect Color="#2E1065" BlurRadius="10" ShadowDepth="2" Opacity="0.65"/>
                                 </Border.Effect>
                                 <TextBlock Text="✦"
-                                           FontSize="16"
+                                           FontSize="15"
                                            FontWeight="Bold"
                                            Foreground="#FFFBEB"
                                            HorizontalAlignment="Center"
@@ -232,11 +240,79 @@
                     </Button.Template>
                 </Button>
 
+                <!-- Switch Pet Form (Gemini <-> DeepSeek) -->
+                <Button x:Name="BtnSwitchForm"
+                        Width="30"
+                        Height="30"
+                        Margin="0,0,0,6"
+                        HorizontalAlignment="Center"
+                        ToolTip="一键切换形态（Gemini 紫发猫娘 ⇄ DeepSeek 蓝发鲸鱼女仆）"
+                        Click="BtnSwitchForm_Click"
+                        Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="pillForm"
+                                    CornerRadius="15"
+                                    Background="#E61E3A5F"
+                                    BorderThickness="1.3"
+                                    BorderBrush="#93C5FD">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#0F172A" BlurRadius="8" ShadowDepth="2" Opacity="0.6"/>
+                                </Border.Effect>
+                                <TextBlock x:Name="TxtFormGlyph"
+                                           Text="🐋"
+                                           FontSize="14"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="pillForm" Property="Background" Value="#EE2563EB"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+
+                <!-- Toggle Bottom Live Info HUD -->
+                <Button x:Name="BtnToggleHud"
+                        Width="30"
+                        Height="30"
+                        Margin="0,0,0,6"
+                        HorizontalAlignment="Center"
+                        ToolTip="显示 / 隐藏底部实时下班倒计时与 Token 余额栏"
+                        Click="BtnToggleHud_Click"
+                        Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="pillHud"
+                                    CornerRadius="15"
+                                    Background="#DD262040"
+                                    BorderThickness="1.2"
+                                    BorderBrush="#A78BFA">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#140D26" BlurRadius="8" ShadowDepth="2" Opacity="0.6"/>
+                                </Border.Effect>
+                                <TextBlock Text="📊"
+                                           FontSize="12.5"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="pillHud" Property="Background" Value="#EE4C3D7A"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+
+                <!-- Open Settings -->
                 <Button x:Name="BtnSettings"
                         Width="30"
                         Height="30"
                         HorizontalAlignment="Center"
-                        ToolTip="设置（API Key / 下班时间 / 低耗 AI 台词）"
+                        ToolTip="设置（形态 / API Key / 下班时间 / 开机自启）"
                         Click="BtnSettings_Click"
                         Cursor="Hand">
                     <Button.Template>
@@ -265,5 +341,86 @@
                 </Button>
             </StackPanel>
         </Grid>
+
+        <!-- Row 2: Live Bottom Mini HUD Bar (Off-work Countdown + Token Balance, Toggleable Anytime!) -->
+        <Border x:Name="BottomHudBar"
+                Grid.Row="2"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Top"
+                Margin="8,2,8,10"
+                CornerRadius="12"
+                Padding="11,5,7,5"
+                Background="#E61A162D"
+                BorderThickness="1.2"
+                Visibility="Visible">
+            <Border.BorderBrush>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                    <GradientStop Color="#A78BFA" Offset="0"/>
+                    <GradientStop Color="#60A5FA" Offset="0.5"/>
+                    <GradientStop Color="#F472B6" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.BorderBrush>
+            <Border.Effect>
+                <DropShadowEffect Color="#0E091E" BlurRadius="12" ShadowDepth="3" Opacity="0.55"/>
+            </Border.Effect>
+
+            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                <!-- Clickable Live Info Section (Opens Full Status Card) -->
+                <StackPanel Orientation="Horizontal"
+                            VerticalAlignment="Center"
+                            Cursor="Hand"
+                            Background="Transparent"
+                            ToolTip="点击展开完整工作台卡片（右键或点 × 可随时关闭底栏）"
+                            MouseLeftButtonUp="BottomHudInfo_MouseLeftButtonUp">
+                    <TextBlock Text="⏰" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <TextBlock x:Name="TxtHudCountdown"
+                               Text="00:00:00"
+                               FontFamily="Consolas, Microsoft YaHei UI"
+                               FontSize="12"
+                               FontWeight="Bold"
+                               Foreground="#FAF5FF"
+                               VerticalAlignment="Center"/>
+
+                    <Border Width="1" Height="12" Background="#5A4B87" Margin="9,0"/>
+
+                    <TextBlock Text="🪙" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                    <TextBlock x:Name="TxtHudToken"
+                               Text="786.4K"
+                               FontFamily="Consolas, Microsoft YaHei UI"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="#FDE68A"
+                               MaxWidth="128"
+                               TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <!-- Quick Hide Button -->
+                <Button x:Name="BtnHideHud"
+                        Width="18"
+                        Height="18"
+                        Margin="8,0,0,0"
+                        ToolTip="收起底部实时栏（可从悬停 📊 图标或右键菜单随时重新打开）"
+                        Click="BtnHideHud_Click"
+                        Cursor="Hand">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border x:Name="hb" CornerRadius="9" Background="#33FFFFFF">
+                                <TextBlock Text="✕"
+                                           FontSize="9.5"
+                                           Foreground="#CBD5E1"
+                                           HorizontalAlignment="Center"
+                                           VerticalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="hb" Property="Background" Value="#66F472B6"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Button.Template>
+                </Button>
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

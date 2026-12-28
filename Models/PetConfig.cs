@@ -3,11 +3,18 @@ using System.Collections.Generic;
 
 namespace GeminiCatPet.Models;
 
+public enum PetForm
+{
+    Gemini,
+    DeepSeek
+}
+
 public enum PetExpression
 {
     Normal,
     Blink,
     HappySquish,
+    AngryHiss,
     JojoRohan,
     JojoDio,
     GundamNewtype,
@@ -19,6 +26,7 @@ public enum ComicEffectType
 {
     None,
     Sparkles,
+    AngryHiss,
     JojoMenacing,
     GundamNewtype,
     CsmAura
@@ -48,12 +56,16 @@ public class TokenQuotaResult
 public class PetConfig
 {
     // Appearance & Window
+    public string CurrentForm { get; set; } = "gemini"; // "gemini" | "deepseek"
     public double PetScale { get; set; } = 1.0;
     public bool AlwaysOnTop { get; set; } = true;
+    public bool ShowBottomHud { get; set; } = true;
+    public bool EnableAutoStart { get; set; } = false;
     public double WindowLeft { get; set; } = -1;
     public double WindowTop { get; set; } = -1;
     public bool EnableIdleBreathing { get; set; } = true;
     public bool EnableAutoBlink { get; set; } = true;
+    public int RagePokeThreshold { get; set; } = 6;
 
     // Off-work Countdown
     public string WorkStartTime { get; set; } = "09:00";

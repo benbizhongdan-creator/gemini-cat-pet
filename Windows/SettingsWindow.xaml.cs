@@ -32,8 +32,12 @@ public partial class SettingsWindow : Window
         TxtOffWorkTime.Text = c.OffWorkTime;
         TxtWorkStartTime.Text = c.WorkStartTime;
         ChkWeekendRelax.IsChecked = c.WeekendRelaxMode;
+        SelectFormTag(c.CurrentForm);
+        TxtRageThreshold.Text = Math.Clamp(c.RagePokeThreshold, 3, 20).ToString();
         SliderScale.Value = Math.Clamp(c.PetScale, 0.6, 1.6);
         TxtScaleValue.Text = $"{Math.Round(SliderScale.Value * 100)}%";
+        ChkShowBottomHud.IsChecked = c.ShowBottomHud;
+        ChkAutoStart.IsChecked = AutoStartService.IsEnabled() || c.EnableAutoStart;
         ChkTopmost.IsChecked = c.AlwaysOnTop;
         ChkBreathing.IsChecked = c.EnableIdleBreathing;
         ChkAutoBlink.IsChecked = c.EnableAutoBlink;
@@ -61,6 +65,23 @@ public partial class SettingsWindow : Window
         TxtAiMaxTokens.Text = c.AiMaxTokens.ToString();
         TxtAiUsageStat.Text = $"累计 AI 动态台词已消耗：{c.SessionAiTokensUsed:N0} Tokens";
     }
+
+    private void SelectFormTag(string tag)
+    {
+        string target = (tag ?? "gemini").Trim().ToLowerInvariant();
+        foreach (ComboBoxItem item in CmbPetForm.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), target, StringComparison.OrdinalIgnoreCase))
+            {
+                CmbPetForm.SelectedItem = item;
+                return;
+            }
+        }
+        CmbPetForm.SelectedIndex = 0;
+    }
+
+    private string SelectedFormTag =>
+        (CmbPetForm.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "gemini";
 
     private void SelectProviderTag(string tag)
     {
@@ -119,12 +140,18 @@ public partial class SettingsWindow : Window
         long total = long.TryParse(TxtLocalTotal.Text.Trim(), out long t) && t > 0 ? t : 1_000_000;
         long remain = long.TryParse(TxtLocalRemain.Text.Trim(), out long r) && r >= 0 ? r : 786_420;
         int maxTok = int.TryParse(TxtAiMaxTokens.Text.Trim(), out int mt) ? Math.Clamp(mt, 24, 120) : 48;
+        int rageTh = int.TryParse(TxtRageThreshold.Text.Trim(), out int rt) ? Math.Clamp(rt, 3, 20) : 6;
 
         return new PetConfig
         {
             WindowLeft = _source.WindowLeft,
             WindowTop = _source.WindowTop,
             SessionAiTokensUsed = _source.SessionAiTokensUsed,
+
+            CurrentForm = SelectedFormTag,
+            RagePokeThreshold = rageTh,
+            ShowBottomHud = ChkShowBottomHud.IsChecked == true,
+            EnableAutoStart = ChkAutoStart.IsChecked == true,
 
             OffWorkTime = string.IsNullOrWhiteSpace(TxtOffWorkTime.Text) ? "18:00" : TxtOffWorkTime.Text.Trim(),
             WorkStartTime = string.IsNullOrWhiteSpace(TxtWorkStartTime.Text) ? "09:00" : TxtWorkStartTime.Text.Trim(),
@@ -219,6 +246,11 @@ public partial class SettingsWindow : Window
             return;
         }
         var updated = BuildConfigFromUi();
+        var (autoOk, autoMsg) = AutoStartService.SetEnabled(updated.EnableAutoStart);
+        if (!autoOk)
+        {
+            System.Windows.MessageBox.Show(autoMsg, "开机自启提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
         _onSaved(updated);
         Close();
     }
