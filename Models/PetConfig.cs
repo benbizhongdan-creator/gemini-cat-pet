@@ -53,10 +53,11 @@ public class TokenQuotaResult
 {
     public bool Success { get; set; }
     public bool IsDemoMode { get; set; }
-    public string ProviderDisplayName { get; set; } = "演示 / 本地模式";
-    public string PrimaryValueText { get; set; } = "786,420 Tokens";
-    public string SecondaryDetailText { get; set; } = "总额 1,000,000 · 已用 213,580";
-    public double? RemainingRatio { get; set; } = 0.786;
+    public string ProviderDisplayName { get; set; } = "Google Antigravity";
+    public string PrimaryValueText { get; set; } = "查询中...";
+    public string? CompactHudText { get; set; }
+    public string SecondaryDetailText { get; set; } = string.Empty;
+    public double? RemainingRatio { get; set; } = null;
     public string? ErrorMessage { get; set; }
     public DateTime UpdatedAt { get; set; } = DateTime.Now;
 }
@@ -84,8 +85,8 @@ public class PetConfig
     public bool WeekendRelaxMode { get; set; } = false;
 
     // Token Balance / Quota API
-    // Supported: "demo", "deepseek", "openrouter", "newapi", "siliconflow", "custom"
-    public string TokenProvider { get; set; } = "demo";
+    // Supported: "antigravity", "demo", "deepseek", "openrouter", "newapi", "siliconflow", "custom"
+    public string TokenProvider { get; set; } = "antigravity";
     public string TokenApiBaseUrl { get; set; } = "https://api.deepseek.com";
     public string TokenApiKey { get; set; } = string.Empty;
     public string TokenUserId { get; set; } = string.Empty;

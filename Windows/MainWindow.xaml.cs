@@ -127,7 +127,7 @@ public partial class MainWindow : Window
         };
         _hudClockTimer.Start();
 
-        _hudTokenRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(5) };
+        _hudTokenRefreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(3) };
         _hudTokenRefreshTimer.Tick += async (_, _) => await RefreshHudTokenAsync();
         _hudTokenRefreshTimer.Start();
 
@@ -458,8 +458,24 @@ public partial class MainWindow : Window
             return;
         }
 
-        TxtHudToken.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(253, 230, 138));
-        TxtHudToken.Text = FormatCompactTokenText(res.PrimaryValueText);
+        // Dynamic color coding when remaining percentage is known!
+        if (res.RemainingRatio.HasValue)
+        {
+            double r = res.RemainingRatio.Value;
+            TxtHudToken.Foreground = r >= 0.50
+                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(110, 231, 183))
+                : (r >= 0.20
+                    ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36))
+                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 113, 133)));
+        }
+        else
+        {
+            TxtHudToken.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(253, 230, 138));
+        }
+
+        TxtHudToken.Text = !string.IsNullOrWhiteSpace(res.CompactHudText)
+            ? res.CompactHudText
+            : FormatCompactTokenText(res.PrimaryValueText);
     }
 
     private static string FormatCompactTokenText(string raw)

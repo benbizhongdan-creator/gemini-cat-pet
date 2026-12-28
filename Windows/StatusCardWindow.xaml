@@ -172,6 +172,7 @@
                                Text="正在向接口请求最新余量..."
                                FontFamily="Microsoft YaHei UI"
                                FontSize="11.5"
+                               LineHeight="18"
                                Foreground="#B6AECF"
                                TextWrapping="Wrap"/>
 

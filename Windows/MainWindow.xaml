@@ -392,12 +392,12 @@
 
                     <TextBlock Text="🪙" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
                     <TextBlock x:Name="TxtHudToken"
-                               Text="786.4K"
+                               Text="同步中..."
                                FontFamily="Consolas, Microsoft YaHei UI"
                                FontSize="12"
                                FontWeight="SemiBold"
-                               Foreground="#FDE68A"
-                               MaxWidth="128"
+                               Foreground="#6EE7B7"
+                               MaxWidth="156"
                                TextTrimming="CharacterEllipsis"
                                VerticalAlignment="Center"/>
                 </StackPanel>

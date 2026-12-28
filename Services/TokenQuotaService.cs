@@ -1,8 +1,14 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using GeminiCatPet.Models;
 
@@ -23,8 +29,12 @@ public class TokenQuotaService
 
     public async Task<TokenQuotaResult> QueryAsync(PetConfig config)
     {
-        string provider = (config.TokenProvider ?? "demo").Trim().ToLowerInvariant();
-        if (provider == "demo" || string.IsNullOrWhiteSpace(config.TokenApiKey) && provider != "custom")
+        string provider = (config.TokenProvider ?? "antigravity").Trim().ToLowerInvariant();
+        if (provider == "antigravity")
+        {
+            return await QueryAntigravityCliAsync();
+        }
+        if (provider == "demo" || (string.IsNullOrWhiteSpace(config.TokenApiKey) && provider != "custom"))
         {
             return BuildLocalDemoResult(config, missingKeyHint: provider != "demo");
         }
@@ -53,6 +63,209 @@ public class TokenQuotaService
         {
             return ErrorResult(GetProviderLabel(provider), $"解析失败：{ex.Message}");
         }
+    }
+
+    private static string? ResolveAgyExecutable()
+    {
+        string localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        string[] candidates =
+        {
+            Path.Combine(localAppData, "agy", "bin", "agy.exe"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".agy", "bin", "agy.exe"),
+        };
+        foreach (string c in candidates)
+        {
+            if (File.Exists(c)) return c;
+        }
+        return "agy";
+    }
+
+    private async Task<TokenQuotaResult> QueryAntigravityCliAsync()
+    {
+        string? agyExe = ResolveAgyExecutable();
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = agyExe ?? "agy",
+                Arguments = "usage --json",
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                StandardOutputEncoding = Encoding.UTF8,
+                StandardErrorEncoding = Encoding.UTF8,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using var proc = Process.Start(psi);
+            if (proc == null)
+            {
+                return ErrorResult("Google Antigravity", "无法启动 agy.exe，请确认已安装官方 agy CLI");
+            }
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            Task<string> outTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
+            Task<string> errTask = proc.StandardError.ReadToEndAsync(cts.Token);
+            await proc.WaitForExitAsync(cts.Token);
+
+            string stdout = (await outTask).Trim();
+            string stderr = (await errTask).Trim();
+
+            if (proc.ExitCode != 0 || string.IsNullOrWhiteSpace(stdout))
+            {
+                string hint = !string.IsNullOrWhiteSpace(stderr)
+                    ? Truncate(stderr, 90)
+                    : "请先在 PowerShell 运行 agy 登录 Google 账号";
+                return ErrorResult("Google Antigravity", $"agy 返回异常：{hint}");
+            }
+
+            // Locate JSON object in stdout (skip any non-JSON prefix lines if present)
+            int jStart = stdout.IndexOf('{');
+            int jEnd = stdout.LastIndexOf('}');
+            if (jStart < 0 || jEnd <= jStart)
+            {
+                return ErrorResult("Google Antigravity", "agy 输出中未找到 JSON 数据");
+            }
+
+            return ParseAntigravityUsageJson(stdout[jStart..(jEnd + 1)]);
+        }
+        catch (OperationCanceledException)
+        {
+            return ErrorResult("Google Antigravity", "调用 agy usage 超时（12秒），请检查网络或代理");
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            return ErrorResult("Google Antigravity", "未找到 agy.exe，请先安装 Antigravity CLI 并登录");
+        }
+        catch (Exception ex)
+        {
+            return ErrorResult("Google Antigravity", $"查询失败：{ex.Message}");
+        }
+    }
+
+    public static TokenQuotaResult ParseAntigravityUsageJson(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        if (root.TryGetProperty("status", out var stEl) &&
+            !string.Equals(stEl.GetString(), "SUCCESS", StringComparison.OrdinalIgnoreCase))
+        {
+            string err = root.TryGetProperty("error", out var eEl) ? (eEl.ToString() ?? "未知错误") : "状态非 SUCCESS";
+            return ErrorResult("Google Antigravity", err);
+        }
+
+        double? gem5h = null, gemWeekly = null, tp5h = null, tpWeekly = null;
+        string? gem5hReset = null, gemWeeklyReset = null, tp5hReset = null, tpWeeklyReset = null;
+
+        if (root.TryGetProperty("command", out var cmd) &&
+            cmd.TryGetProperty("data", out var data) &&
+            data.TryGetProperty("groups", out var groups) &&
+            groups.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var grp in groups.EnumerateArray())
+            {
+                string gName = grp.TryGetProperty("name", out var gn) ? (gn.GetString() ?? "") : "";
+                bool isGemini = gName.Contains("Gemini", StringComparison.OrdinalIgnoreCase);
+
+                if (!grp.TryGetProperty("buckets", out var buckets) || buckets.ValueKind != JsonValueKind.Array)
+                    continue;
+
+                foreach (var b in buckets.EnumerateArray())
+                {
+                    string id = b.TryGetProperty("id", out var idEl) ? (idEl.GetString() ?? "") : "";
+                    string win = b.TryGetProperty("window", out var wEl) ? (wEl.GetString() ?? "") : "";
+                    double? frac = TryGetDouble(b, "remaining_fraction");
+                    string? resetIso = b.TryGetProperty("reset_time", out var rEl) ? rEl.GetString() : null;
+                    if (!frac.HasValue) continue;
+
+                    bool is5h = win.Equals("5h", StringComparison.OrdinalIgnoreCase) || id.Contains("5h", StringComparison.OrdinalIgnoreCase);
+                    bool isWeekly = win.Equals("weekly", StringComparison.OrdinalIgnoreCase) || id.Contains("weekly", StringComparison.OrdinalIgnoreCase);
+
+                    if (isGemini || id.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (is5h) { gem5h = frac; gem5hReset = resetIso; }
+                        else if (isWeekly) { gemWeekly = frac; gemWeeklyReset = resetIso; }
+                    }
+                    else
+                    {
+                        if (is5h) { tp5h = frac; tp5hReset = resetIso; }
+                        else if (isWeekly) { tpWeekly = frac; tpWeeklyReset = resetIso; }
+                    }
+                }
+            }
+        }
+
+        // Format crisp primary & compact HUD readouts!
+        string primary;
+        string compactHud;
+        double? ratio;
+
+        if (gem5h.HasValue && gemWeekly.HasValue)
+        {
+            int p5 = (int)Math.Round(gem5h.Value * 100);
+            int pw = (int)Math.Round(gemWeekly.Value * 100);
+            primary = $"5h 剩余 {p5}% · 周 {pw}%";
+            compactHud = $"5h {p5}% · 周 {pw}%";
+            ratio = Math.Clamp(gem5h.Value, 0, 1);
+        }
+        else if (gem5h.HasValue)
+        {
+            int p5 = (int)Math.Round(gem5h.Value * 100);
+            primary = $"Gemini 5h 剩余 {p5}%";
+            compactHud = $"5h {p5}%";
+            ratio = Math.Clamp(gem5h.Value, 0, 1);
+        }
+        else if (gemWeekly.HasValue)
+        {
+            int pw = (int)Math.Round(gemWeekly.Value * 100);
+            primary = $"Gemini 周剩余 {pw}%";
+            compactHud = $"周 {pw}%";
+            ratio = Math.Clamp(gemWeekly.Value, 0, 1);
+        }
+        else
+        {
+            return ErrorResult("Google Antigravity", "未能从 agy usage 中解析到 Gemini 配额数据");
+        }
+
+        var lines = new List<string>();
+        if (gem5h.HasValue)
+            lines.Add($"Gemini 5h：{(int)Math.Round(gem5h.Value * 100)}%{FormatResetSuffix(gem5hReset)}");
+        if (gemWeekly.HasValue)
+            lines.Add($"Gemini 周额度：{(int)Math.Round(gemWeekly.Value * 100)}%{FormatResetSuffix(gemWeeklyReset)}");
+        if (tp5h.HasValue || tpWeekly.HasValue)
+        {
+            string s5 = tp5h.HasValue ? $"5h {(int)Math.Round(tp5h.Value * 100)}%" : "";
+            string sw = tpWeekly.HasValue ? $"周 {(int)Math.Round(tpWeekly.Value * 100)}%{FormatResetSuffix(tpWeeklyReset)}" : "";
+            string joined = string.Join(" · ", new[] { s5, sw }.Where(x => !string.IsNullOrEmpty(x)));
+            lines.Add($"Claude/GPT：{joined}");
+        }
+
+        return new TokenQuotaResult
+        {
+            Success = true,
+            IsDemoMode = false,
+            ProviderDisplayName = "Google Antigravity",
+            PrimaryValueText = primary,
+            CompactHudText = compactHud,
+            SecondaryDetailText = string.Join("\n", lines),
+            RemainingRatio = ratio,
+            UpdatedAt = DateTime.Now
+        };
+    }
+
+    private static string FormatResetSuffix(string? isoUtc)
+    {
+        if (string.IsNullOrWhiteSpace(isoUtc)) return "";
+        if (!DateTimeOffset.TryParse(isoUtc, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var resetAt))
+            return "";
+        TimeSpan diff = resetAt - DateTimeOffset.UtcNow;
+        if (diff <= TimeSpan.Zero) return "（即将重置）";
+        if (diff.TotalDays >= 1)
+            return $"（{(int)diff.TotalDays}天{diff.Hours}h后重置）";
+        if (diff.TotalHours >= 1)
+            return $"（{(int)diff.TotalHours}h{diff.Minutes}m后重置）";
+        return $"（{Math.Max(1, diff.Minutes)}m后重置）";
     }
 
     public static TokenQuotaResult BuildLocalDemoResult(PetConfig config, bool missingKeyHint = false)
@@ -434,6 +647,7 @@ public class TokenQuotaService
 
     private static string GetProviderLabel(string provider) => provider.ToLowerInvariant() switch
     {
+        "antigravity" => "Google Antigravity",
         "deepseek" => "DeepSeek API",
         "openrouter" => "OpenRouter",
         "newapi" => "OneAPI / NewAPI",

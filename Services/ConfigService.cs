@@ -85,7 +85,7 @@ public class ConfigService
         if (cfg.LocalRemainingTokens < 0) cfg.LocalRemainingTokens = 0;
         if (string.IsNullOrWhiteSpace(cfg.OffWorkTime)) cfg.OffWorkTime = "18:00";
         if (string.IsNullOrWhiteSpace(cfg.WorkStartTime)) cfg.WorkStartTime = "09:00";
-        if (string.IsNullOrWhiteSpace(cfg.TokenProvider)) cfg.TokenProvider = "demo";
+        if (string.IsNullOrWhiteSpace(cfg.TokenProvider)) cfg.TokenProvider = "antigravity";
         cfg.CurrentForm = string.Equals(cfg.CurrentForm, "peek", StringComparison.OrdinalIgnoreCase)
             ? "peek"
             : "full";

@@ -38,6 +38,8 @@
 ## Token 余量接口与低耗 AI 台词配置
 
 右键桌宠 → **⚙ 设置**（或悬停点 `⚙` 按钮）：
-1. **Token 余量接口**：支持 **DeepSeek 官方 API**、**OpenRouter**、**OneAPI / NewAPI 中转站**、**SiliconFlow**、**自定义 JSON 接口**（任意点路径提取）；未填 Key 时默认提供本地/演示额度模式。
+1. **Token / 配额余量来源**：
+   - **✦ Google Antigravity 订阅实时配额（默认推荐）**：无需 API Key，静默调用本机官方 `agy usage --json`（0 Token 消耗），实时显示 Gemini 5h / 每周剩余百分比、Claude/GPT 剩余百分比及重置倒计时。
+   - **在线 API 平台**：同时支持 **DeepSeek 官方 API**、**OpenRouter**、**OneAPI / NewAPI 中转站**、**SiliconFlow**、**自定义 JSON 接口**，以及本地演示模式。
 2. **低耗 AI 动态台词**：可选开启，内置 DeepSeek / Gemini Flash-Lite / OpenRouter / SiliconFlow 一键预设；极简 Prompt + 默认 `max_tokens=48` + 后台预取，点击 0 延迟且自动联动切换对应动漫五官。
 3. **下班时间与外观**：默认 `18:00` 下班，可自定义上下班时间、周末摸鱼模式、桌宠缩放大小、连戳生气阈值与开机自启。

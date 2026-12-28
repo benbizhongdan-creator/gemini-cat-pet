@@ -175,6 +175,7 @@
                                   Foreground="#1A162B"
                                   Margin="0,0,0,12"
                                   SelectionChanged="CmbProvider_SelectionChanged">
+                            <ComboBoxItem Tag="antigravity" Foreground="#1A162B" Content="✦ Google Antigravity 订阅配额（本机 agy CLI 实时百分比）"/>
                             <ComboBoxItem Tag="demo" Foreground="#1A162B" Content="本地 / 演示额度（无需联网或 Key）"/>
                             <ComboBoxItem Tag="deepseek" Foreground="#1A162B" Content="DeepSeek 官方 API（/user/balance）"/>
                             <ComboBoxItem Tag="openrouter" Foreground="#1A162B" Content="OpenRouter（/api/v1/credits）"/>
@@ -182,6 +183,20 @@
                             <ComboBoxItem Tag="siliconflow" Foreground="#1A162B" Content="SiliconFlow 硅基流动（/v1/user/info）"/>
                             <ComboBoxItem Tag="custom" Foreground="#1A162B" Content="自定义 JSON 接口（任意路径提取）"/>
                         </ComboBox>
+
+                        <!-- Antigravity CLI Info Panel -->
+                        <Border x:Name="PanelAntigravityInfo"
+                                Background="#1B1630"
+                                CornerRadius="10"
+                                Padding="12,10"
+                                Margin="0,0,0,12"
+                                BorderBrush="#4C3B82"
+                                BorderThickness="1"
+                                Visibility="Collapsed">
+                            <TextBlock TextWrapping="Wrap" FontSize="12" Foreground="#D8CCF5" LineHeight="19">
+                                ✦ 无需 API Key！桌宠后台静默调用本机官方 <Run FontWeight="Bold" Foreground="#FDE68A">agy usage --json</Run>（0 Token 消耗），实时同步你的 Google AI 订阅 Gemini 5h / 周剩余百分比、Claude/GPT 剩余百分比及重置倒计时。
+                            </TextBlock>
+                        </Border>
 
                         <!-- Online API Fields -->
                         <StackPanel x:Name="PanelOnlineApi">

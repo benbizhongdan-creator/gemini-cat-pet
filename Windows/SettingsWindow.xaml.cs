@@ -124,8 +124,9 @@ public partial class SettingsWindow : Window
     {
         if (PanelOnlineApi == null) return;
         string p = SelectedProviderTag;
+        PanelAntigravityInfo.Visibility = p == "antigravity" ? Visibility.Visible : Visibility.Collapsed;
         PanelLocalDemo.Visibility = p == "demo" ? Visibility.Visible : Visibility.Collapsed;
-        PanelOnlineApi.Visibility = p == "demo" ? Visibility.Collapsed : Visibility.Visible;
+        PanelOnlineApi.Visibility = (p == "demo" || p == "antigravity") ? Visibility.Collapsed : Visibility.Visible;
         PanelNewApiExtra.Visibility = p == "newapi" ? Visibility.Visible : Visibility.Collapsed;
         PanelCustomExtra.Visibility = p == "custom" ? Visibility.Visible : Visibility.Collapsed;
     }
