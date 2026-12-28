@@ -1,0 +1,14 @@
+# Build outputs
+bin/
+obj/
+*.user
+*.suo
+.vs/
+.vscode/
+
+# User runtime config (may contain API keys!)
+config.json
+**/config.json
+
+# Raw intermediate source images (only processed transparent sprites are needed)
+assets/raw/

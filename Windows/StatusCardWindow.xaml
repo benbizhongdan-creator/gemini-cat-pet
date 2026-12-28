@@ -1,0 +1,215 @@
+<Window x:Class="GeminiCatPet.Windows.StatusCardWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Gemini 猫猫工作台"
+        Width="334"
+        SizeToContent="Height"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize">
+
+    <Border Margin="10"
+            CornerRadius="18"
+            Background="#F21A162B"
+            BorderThickness="1.5">
+        <Border.BorderBrush>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#A78BFA" Offset="0"/>
+                <GradientStop Color="#F472B6" Offset="0.55"/>
+                <GradientStop Color="#FBBF24" Offset="1"/>
+            </LinearGradientBrush>
+        </Border.BorderBrush>
+        <Border.Effect>
+            <DropShadowEffect Color="#0E091E" BlurRadius="22" ShadowDepth="5" Opacity="0.65"/>
+        </Border.Effect>
+
+        <StackPanel Margin="16,14,16,16">
+            <!-- Header (Draggable) -->
+            <Grid Margin="0,0,0,12" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown" Cursor="SizeAll">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Text="✦"
+                               FontSize="16"
+                               Foreground="#FDE68A"
+                               Margin="0,0,6,0"
+                               VerticalAlignment="Center"/>
+                    <TextBlock Text="Gemini 猫猫工作台"
+                               FontFamily="Microsoft YaHei UI"
+                               FontSize="14"
+                               FontWeight="Bold"
+                               Foreground="#FAF5FF"
+                               VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <Button Content="✕"
+                        HorizontalAlignment="Right"
+                        Width="26"
+                        Height="26"
+                        Padding="0"
+                        Style="{StaticResource PillButton}"
+                        Click="BtnClose_Click"/>
+            </Grid>
+
+            <!-- Section 1: Off-Work Countdown -->
+            <Border Background="#251F3E"
+                    BorderBrush="#4B3E78"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="14,12"
+                    Margin="0,0,0,11">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,4">
+                        <TextBlock x:Name="TxtOffWorkTitle"
+                                   Text="距离 18:00 下班还有"
+                                   FontFamily="Microsoft YaHei UI"
+                                   FontSize="12"
+                                   Foreground="#C4B5FD"
+                                   FontWeight="SemiBold"/>
+                        <TextBlock x:Name="TxtProgressPct"
+                                   DockPanel.Dock="Right"
+                                   HorizontalAlignment="Right"
+                                   Text="0%"
+                                   FontFamily="Consolas"
+                                   FontSize="11.5"
+                                   Foreground="#FBBF24"/>
+                    </DockPanel>
+
+                    <TextBlock x:Name="TxtCountdownClock"
+                               Text="00:00:00"
+                               FontFamily="Consolas, Microsoft YaHei UI"
+                               FontSize="30"
+                               FontWeight="Bold"
+                               Foreground="#FFFFFF"
+                               Margin="0,2,0,6"/>
+
+                    <!-- Progress Bar -->
+                    <Border Height="7" CornerRadius="3.5" Background="#161226" Margin="0,0,0,7">
+                        <Border x:Name="BarWorkProgress"
+                                HorizontalAlignment="Left"
+                                Width="0"
+                                CornerRadius="3.5">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#8B5CF6" Offset="0"/>
+                                    <GradientStop Color="#EC4899" Offset="0.6"/>
+                                    <GradientStop Color="#FBBF24" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Border>
+
+                    <TextBlock x:Name="TxtWorkMood"
+                               Text="上午打工进行中，记得多喝水顺便摸鱼 💧"
+                               FontFamily="Microsoft YaHei UI"
+                               FontSize="11.5"
+                               Foreground="#B6AECF"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Section 2: Token Balance / Quota -->
+            <Border Background="#251F3E"
+                    BorderBrush="#4B3E78"
+                    BorderThickness="1"
+                    CornerRadius="14"
+                    Padding="14,12"
+                    Margin="0,0,0,12">
+                <StackPanel>
+                    <DockPanel Margin="0,0,0,6">
+                        <TextBlock Text="当前 Token 余量"
+                                   FontFamily="Microsoft YaHei UI"
+                                   FontSize="12"
+                                   Foreground="#C4B5FD"
+                                   FontWeight="SemiBold"
+                                   VerticalAlignment="Center"/>
+                        <Border x:Name="BadgeProvider"
+                                DockPanel.Dock="Right"
+                                HorizontalAlignment="Right"
+                                CornerRadius="7"
+                                Padding="7,2"
+                                Background="#3B2F63">
+                            <TextBlock x:Name="TxtProviderName"
+                                       Text="本地 / 演示额度"
+                                       FontFamily="Microsoft YaHei UI"
+                                       FontSize="10.5"
+                                       Foreground="#FDE68A"/>
+                        </Border>
+                    </DockPanel>
+
+                    <TextBlock x:Name="TxtTokenPrimary"
+                               Text="查询中..."
+                               FontFamily="Microsoft YaHei UI"
+                               FontSize="22"
+                               FontWeight="Bold"
+                               Foreground="#F8FAFC"
+                               TextWrapping="Wrap"
+                               Margin="0,0,0,6"/>
+
+                    <!-- Remaining Ratio Bar (Shown when ratio is known) -->
+                    <Border x:Name="TokenBarTrack"
+                            Height="6"
+                            CornerRadius="3"
+                            Background="#161226"
+                            Margin="0,0,0,7"
+                            Visibility="Visible">
+                        <Border x:Name="BarTokenRemain"
+                                HorizontalAlignment="Left"
+                                Width="0"
+                                CornerRadius="3">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,0">
+                                    <GradientStop Color="#34D399" Offset="0"/>
+                                    <GradientStop Color="#60A5FA" Offset="0.55"/>
+                                    <GradientStop Color="#A78BFA" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                        </Border>
+                    </Border>
+
+                    <TextBlock x:Name="TxtTokenDetail"
+                               Text="正在向接口请求最新余量..."
+                               FontFamily="Microsoft YaHei UI"
+                               FontSize="11.5"
+                               Foreground="#B6AECF"
+                               TextWrapping="Wrap"/>
+
+                    <TextBlock x:Name="TxtTokenUpdatedAt"
+                               Text=""
+                               FontFamily="Microsoft YaHei UI"
+                               FontSize="10.5"
+                               Foreground="#8278A3"
+                               Margin="0,5,0,0"/>
+                </StackPanel>
+            </Border>
+
+            <!-- Action Buttons -->
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="8"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <Button x:Name="BtnRefresh"
+                        Grid.Column="0"
+                        Content="🔄 刷新余量"
+                        Style="{StaticResource PrimaryButton}"
+                        Click="BtnRefresh_Click"/>
+
+                <Button Grid.Column="2"
+                        Content="⚙ 配置接口"
+                        Style="{StaticResource PillButton}"
+                        Click="BtnConfig_Click"/>
+
+                <Button Grid.Column="4"
+                        Content="🐾 戳一下"
+                        Style="{StaticResource PillButton}"
+                        Click="BtnPoke_Click"/>
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>

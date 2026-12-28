@@ -1,0 +1,227 @@
+using System;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using GeminiCatPet.Models;
+using GeminiCatPet.Services;
+
+namespace GeminiCatPet.Windows;
+
+public partial class SettingsWindow : Window
+{
+    private readonly PetConfig _source;
+    private readonly TokenQuotaService _tokenService;
+    private readonly Action<PetConfig> _onSaved;
+    private bool _isInitializing = true;
+
+    public SettingsWindow(PetConfig current, TokenQuotaService tokenService, Action<PetConfig> onSaved)
+    {
+        InitializeComponent();
+        _source = current;
+        _tokenService = tokenService;
+        _onSaved = onSaved;
+
+        LoadIntoUi(current);
+        _isInitializing = false;
+        UpdateProviderVisibility();
+    }
+
+    private void LoadIntoUi(PetConfig c)
+    {
+        // Tab 1
+        TxtOffWorkTime.Text = c.OffWorkTime;
+        TxtWorkStartTime.Text = c.WorkStartTime;
+        ChkWeekendRelax.IsChecked = c.WeekendRelaxMode;
+        SliderScale.Value = Math.Clamp(c.PetScale, 0.6, 1.6);
+        TxtScaleValue.Text = $"{Math.Round(SliderScale.Value * 100)}%";
+        ChkTopmost.IsChecked = c.AlwaysOnTop;
+        ChkBreathing.IsChecked = c.EnableIdleBreathing;
+        ChkAutoBlink.IsChecked = c.EnableAutoBlink;
+        ChkPackJojo.IsChecked = c.EnableJojoPack;
+        ChkPackGundam.IsChecked = c.EnableGundamPack;
+        ChkPackCsm.IsChecked = c.EnableChainsawManPack;
+        ChkPackCat.IsChecked = c.EnableCatDailyPack;
+
+        // Tab 2
+        SelectProviderTag(c.TokenProvider);
+        TxtTokenBaseUrl.Text = c.TokenApiBaseUrl;
+        TxtTokenApiKey.Text = c.TokenApiKey;
+        TxtTokenUserId.Text = c.TokenUserId;
+        TxtCustomJsonPath.Text = c.CustomJsonPath;
+        TxtCustomUnit.Text = c.CustomUnitLabel;
+        TxtCustomName.Text = c.CustomDisplayName;
+        TxtLocalTotal.Text = c.LocalTotalTokens.ToString();
+        TxtLocalRemain.Text = c.LocalRemainingTokens.ToString();
+
+        // Tab 3
+        ChkEnableAiQuotes.IsChecked = c.EnableAiQuotes;
+        TxtAiUrl.Text = c.AiApiUrl;
+        TxtAiKey.Text = c.AiApiKey;
+        TxtAiModel.Text = c.AiModel;
+        TxtAiMaxTokens.Text = c.AiMaxTokens.ToString();
+        TxtAiUsageStat.Text = $"累计 AI 动态台词已消耗：{c.SessionAiTokensUsed:N0} Tokens";
+    }
+
+    private void SelectProviderTag(string tag)
+    {
+        string target = (tag ?? "demo").Trim().ToLowerInvariant();
+        foreach (ComboBoxItem item in CmbProvider.Items)
+        {
+            if (string.Equals(item.Tag?.ToString(), target, StringComparison.OrdinalIgnoreCase))
+            {
+                CmbProvider.SelectedItem = item;
+                return;
+            }
+        }
+        CmbProvider.SelectedIndex = 0;
+    }
+
+    private string SelectedProviderTag =>
+        (CmbProvider.SelectedItem as ComboBoxItem)?.Tag?.ToString() ?? "demo";
+
+    private void CmbProvider_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_isInitializing) return;
+        UpdateProviderVisibility();
+
+        // Populate helpful default URL when switching provider
+        TxtTokenBaseUrl.Text = SelectedProviderTag switch
+        {
+            "deepseek" => "https://api.deepseek.com",
+            "openrouter" => "https://openrouter.ai/api/v1",
+            "newapi" => "https://你的中转站域名",
+            "siliconflow" => "https://api.siliconflow.cn",
+            "custom" => string.IsNullOrWhiteSpace(TxtTokenBaseUrl.Text) ? "https://api.example.com/balance" : TxtTokenBaseUrl.Text,
+            _ => TxtTokenBaseUrl.Text
+        };
+    }
+
+    private void UpdateProviderVisibility()
+    {
+        if (PanelOnlineApi == null) return;
+        string p = SelectedProviderTag;
+        PanelLocalDemo.Visibility = p == "demo" ? Visibility.Visible : Visibility.Collapsed;
+        PanelOnlineApi.Visibility = p == "demo" ? Visibility.Collapsed : Visibility.Visible;
+        PanelNewApiExtra.Visibility = p == "newapi" ? Visibility.Visible : Visibility.Collapsed;
+        PanelCustomExtra.Visibility = p == "custom" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void SliderScale_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (TxtScaleValue != null)
+        {
+            TxtScaleValue.Text = $"{Math.Round(e.NewValue * 100)}%";
+        }
+    }
+
+    private PetConfig BuildConfigFromUi()
+    {
+        long total = long.TryParse(TxtLocalTotal.Text.Trim(), out long t) && t > 0 ? t : 1_000_000;
+        long remain = long.TryParse(TxtLocalRemain.Text.Trim(), out long r) && r >= 0 ? r : 786_420;
+        int maxTok = int.TryParse(TxtAiMaxTokens.Text.Trim(), out int mt) ? Math.Clamp(mt, 24, 120) : 48;
+
+        return new PetConfig
+        {
+            WindowLeft = _source.WindowLeft,
+            WindowTop = _source.WindowTop,
+            SessionAiTokensUsed = _source.SessionAiTokensUsed,
+
+            OffWorkTime = string.IsNullOrWhiteSpace(TxtOffWorkTime.Text) ? "18:00" : TxtOffWorkTime.Text.Trim(),
+            WorkStartTime = string.IsNullOrWhiteSpace(TxtWorkStartTime.Text) ? "09:00" : TxtWorkStartTime.Text.Trim(),
+            WeekendRelaxMode = ChkWeekendRelax.IsChecked == true,
+            PetScale = Math.Round(SliderScale.Value, 2),
+            AlwaysOnTop = ChkTopmost.IsChecked == true,
+            EnableIdleBreathing = ChkBreathing.IsChecked == true,
+            EnableAutoBlink = ChkAutoBlink.IsChecked == true,
+
+            EnableJojoPack = ChkPackJojo.IsChecked == true,
+            EnableGundamPack = ChkPackGundam.IsChecked == true,
+            EnableChainsawManPack = ChkPackCsm.IsChecked == true,
+            EnableCatDailyPack = ChkPackCat.IsChecked == true,
+
+            TokenProvider = SelectedProviderTag,
+            TokenApiBaseUrl = TxtTokenBaseUrl.Text.Trim(),
+            TokenApiKey = TxtTokenApiKey.Text.Trim(),
+            TokenUserId = TxtTokenUserId.Text.Trim(),
+            CustomJsonPath = TxtCustomJsonPath.Text.Trim(),
+            CustomUnitLabel = TxtCustomUnit.Text.Trim(),
+            CustomDisplayName = TxtCustomName.Text.Trim(),
+            LocalTotalTokens = total,
+            LocalRemainingTokens = remain,
+
+            EnableAiQuotes = ChkEnableAiQuotes.IsChecked == true,
+            AiApiUrl = TxtAiUrl.Text.Trim(),
+            AiApiKey = TxtAiKey.Text.Trim(),
+            AiModel = TxtAiModel.Text.Trim(),
+            AiMaxTokens = maxTok
+        };
+    }
+
+    private async void BtnTestToken_Click(object sender, RoutedEventArgs e)
+    {
+        BtnTestToken.IsEnabled = false;
+        TxtTestStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(196, 181, 253));
+        TxtTestStatus.Text = "正在测试查询接口...";
+        try
+        {
+            var cfg = BuildConfigFromUi();
+            var res = await _tokenService.QueryAsync(cfg);
+            if (res.Success)
+            {
+                TxtTestStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 239, 172));
+                TxtTestStatus.Text = $"✔ 成功：{res.PrimaryValueText}（{res.SecondaryDetailText}）";
+            }
+            else
+            {
+                TxtTestStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 113, 133));
+                TxtTestStatus.Text = $"✖ {res.SecondaryDetailText}";
+            }
+        }
+        finally
+        {
+            BtnTestToken.IsEnabled = true;
+        }
+    }
+
+    private void PresetDeepSeek_Click(object sender, RoutedEventArgs e)
+    {
+        TxtAiUrl.Text = "https://api.deepseek.com/v1/chat/completions";
+        TxtAiModel.Text = "deepseek-chat";
+        TxtAiMaxTokens.Text = "48";
+    }
+
+    private void PresetGemini_Click(object sender, RoutedEventArgs e)
+    {
+        TxtAiUrl.Text = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+        TxtAiModel.Text = "gemini-2.5-flash-lite";
+        TxtAiMaxTokens.Text = "48";
+    }
+
+    private void PresetOpenRouter_Click(object sender, RoutedEventArgs e)
+    {
+        TxtAiUrl.Text = "https://openrouter.ai/api/v1/chat/completions";
+        TxtAiModel.Text = "google/gemini-2.5-flash-lite";
+        TxtAiMaxTokens.Text = "48";
+    }
+
+    private void PresetSiliconFlow_Click(object sender, RoutedEventArgs e)
+    {
+        TxtAiUrl.Text = "https://api.siliconflow.cn/v1/chat/completions";
+        TxtAiModel.Text = "Qwen/Qwen2.5-7B-Instruct";
+        TxtAiMaxTokens.Text = "48";
+    }
+
+    private void BtnSave_Click(object sender, RoutedEventArgs e)
+    {
+        if (!TimeSpan.TryParse(TxtOffWorkTime.Text.Trim(), out _))
+        {
+            System.Windows.MessageBox.Show("下班时间格式无效，请使用 24 小时制（例如 18:00）！", "格式提示", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        var updated = BuildConfigFromUi();
+        _onSaved(updated);
+        Close();
+    }
+
+    private void BtnCancel_Click(object sender, RoutedEventArgs e) => Close();
+}

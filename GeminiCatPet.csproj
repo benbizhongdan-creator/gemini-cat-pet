@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net7.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>GeminiCatPet</AssemblyName>
+    <RootNamespace>GeminiCatPet</RootNamespace>
+    <ApplicationIcon>assets\sprites\app.ico</ApplicationIcon>
+    <Version>1.0.0</Version>
+    <Description>Gemini 猫娘桌面宠物 - Q弹动漫变脸 / Token余量查询 / 下班倒计时</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Update="assets\sprites\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </None>
+  </ItemGroup>
+
+</Project>
