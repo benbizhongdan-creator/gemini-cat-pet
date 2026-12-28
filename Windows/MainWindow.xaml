@@ -178,6 +178,7 @@
                    MouseLeftButtonDown="PetImage_MouseLeftButtonDown"
                    MouseMove="PetImage_MouseMove"
                    MouseLeftButtonUp="PetImage_MouseLeftButtonUp"
+                   LostMouseCapture="PetImage_LostMouseCapture"
                    MouseRightButtonUp="PetImage_MouseRightButtonUp">
                 <Image.RenderTransform>
                     <TransformGroup>

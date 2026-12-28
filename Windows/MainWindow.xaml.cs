@@ -27,6 +27,7 @@ public partial class MainWindow : Window
 
     private readonly Dictionary<PetForm, Dictionary<PetExpression, BitmapImage>> _spritesByForm = new();
     private readonly Dictionary<IdleAnimationType, BitmapImage[]> _idleFrames = new();
+    private BitmapImage[] _dragFrames = Array.Empty<BitmapImage>();
     private PetForm _activeForm = PetForm.FullBody;
     private PetExpression _activeExpression = PetExpression.Normal;
     private bool _isBlinking = false;
@@ -69,12 +70,26 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _hudTokenRefreshTimer;
     private readonly Random _rng = new();
 
-    // Drag vs Click tracking
+    // Zero-Drift High-DPI Drag + Picked-Up Pendulum Dangling Animation state
     private bool _isMouseDown = false;
     private bool _isDragging = false;
-    private System.Windows.Point _mouseDownScreen;
+    private System.Drawing.Point _dragStartCursorPx;
     private System.Windows.Point _windowStartPos;
-    private double _lastScreenX;
+    private double _dragDpiScaleX = 1.0;
+    private double _dragDpiScaleY = 1.0;
+    private double _lastDragWindowX = 0;
+    private double _dragAnimElapsed = 0;
+    private int _dragFrameIdx = -1;
+    private double _dragSwingAngle = 0;
+    private double _dragSwingVel = 0;
+    private double _dragSwingTarget = 0;
+    private static readonly string[] DragLines =
+    {
+        "呜哇！别拎本猫的后颈衣领啦喵！！",
+        "悬空了悬空了！小短腿够不到地啦喵～",
+        "轻点轻点～要把猫猫搬去哪里摸鱼呀？",
+        "晃来晃去的要晕猫啦！快放我下来喵！"
+    };
 
     // Comic VFX particle system
     private sealed class FxParticle
@@ -203,7 +218,26 @@ public partial class MainWindow : Window
         LoadFormFolder(PetForm.FullBody, "gemini");
         LoadFormFolder(PetForm.DeskPeek, "gemini_peek");
         LoadIdleFrames(Path.Combine(spritesRoot, "idle"));
+        LoadDragFrames(Path.Combine(spritesRoot, "gemini"));
         RefreshSpriteVisual();
+    }
+
+    private void LoadDragFrames(string geminiDir)
+    {
+        var list = new List<BitmapImage>();
+        foreach (string f in new[] { "drag_1.png", "drag_2.png" })
+        {
+            string full = Path.Combine(geminiDir, f);
+            if (!File.Exists(full)) continue;
+            var bmp = new BitmapImage();
+            bmp.BeginInit();
+            bmp.CacheOption = BitmapCacheOption.OnLoad;
+            bmp.UriSource = new Uri(full, UriKind.Absolute);
+            bmp.EndInit();
+            bmp.Freeze();
+            list.Add(bmp);
+        }
+        _dragFrames = list.ToArray();
     }
 
     private void LoadIdleFrames(string idleDir)
@@ -623,7 +657,54 @@ public partial class MainWindow : Window
             angryBreathBoost = Math.Sin(now * 14.0) * 0.025;
         }
 
-        // 6. Idle breathing
+        // 6. Picked-Up Dangling Drag Pendulum Physics & 2-Frame Kicking Loop!
+        if (_isDragging)
+        {
+            _dragAnimElapsed += dt;
+            if (_dragFrames.Length >= 2)
+            {
+                int idx = ((int)(_dragAnimElapsed / 0.165)) % _dragFrames.Length;
+                if (idx != _dragFrameIdx)
+                {
+                    _dragFrameIdx = idx;
+                    PetImage.Source = _dragFrames[idx];
+                }
+            }
+
+            // Polling-rate-independent horizontal velocity (DIPs/s) drives a natural damped pendulum!
+            double velX = (Left - _lastDragWindowX) / dt;
+            _lastDragWindowX = Left;
+            double desiredTarget = Math.Clamp(velX * 0.024, -26.0, 26.0);
+            _dragSwingTarget += (desiredTarget - _dragSwingTarget) * Math.Min(1.0, dt * 18.0);
+
+            // 2nd-order damped pendulum suspended from pinched hood scruff (0.5, 0.08)
+            const double kPend = 132.0;
+            const double cPend = 8.4;
+            double aPend = -kPend * (_dragSwingAngle - _dragSwingTarget) - cPend * _dragSwingVel;
+            _dragSwingVel += aPend * dt;
+            _dragSwingAngle += _dragSwingVel * dt;
+
+            // Gentle kicking wiggle even while held stationary in mid-air
+            double kickWiggle = Math.Sin(_dragAnimElapsed * 12.0) * 2.0;
+            double liftEase = Math.Min(1.0, _dragAnimElapsed * 8.0);
+
+            PetImage.RenderTransformOrigin = new System.Windows.Point(0.5, 0.08);
+            PetScaleTransform.ScaleX = 1.0 - 0.04 * liftEase;
+            PetScaleTransform.ScaleY = 1.0 + 0.04 * liftEase;
+            PetSkewTransform.AngleX = 0;
+            PetRotateTransform.Angle = Math.Clamp(_dragSwingAngle + kickWiggle, -28, 28);
+            PetTranslateTransform.X = 0;
+            PetTranslateTransform.Y = -8.0 * liftEase;
+
+            GroundShadow.Opacity = 0.22;
+            GroundShadow.RenderTransformOrigin = new System.Windows.Point(0.5, 0.5);
+            GroundShadow.RenderTransform = new ScaleTransform(0.62, 0.75);
+            UpdateFxParticles(dt, now);
+            return;
+        }
+
+        // 7. Idle breathing (resting on ground / desk)
+        PetImage.RenderTransformOrigin = new System.Windows.Point(0.5, 0.92);
         double breath = _config.EnableIdleBreathing && !_isAngryHissing && _activeIdleAnim == IdleAnimationType.None
             ? Math.Sin(now * 2.5) * 0.016
             : angryBreathBoost;
@@ -1102,9 +1183,13 @@ public partial class MainWindow : Window
 
         _isMouseDown = true;
         _isDragging = false;
-        _mouseDownScreen = PointToScreen(e.GetPosition(this));
-        _lastScreenX = _mouseDownScreen.X;
+        // Use true hardware OS screen pixel cursor position + per-monitor DPI scaling -> ZERO drift at 125%/150%/200%!
+        var dpi = VisualTreeHelper.GetDpi(this);
+        _dragDpiScaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+        _dragDpiScaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
+        _dragStartCursorPx = Forms.Control.MousePosition;
         _windowStartPos = new System.Windows.Point(Left, Top);
+        _lastDragWindowX = Left;
         PetImage.CaptureMouse();
 
         _qY = -0.10;
@@ -1116,25 +1201,79 @@ public partial class MainWindow : Window
     {
         if (!_isMouseDown) return;
 
-        System.Windows.Point curScreen = PointToScreen(e.GetPosition(this));
-        double dx = curScreen.X - _mouseDownScreen.X;
-        double dy = curScreen.Y - _mouseDownScreen.Y;
+        var curPx = Forms.Control.MousePosition;
+        var dpi = VisualTreeHelper.GetDpi(this);
+        double scaleX = dpi.DpiScaleX > 0 ? dpi.DpiScaleX : 1.0;
+        double scaleY = dpi.DpiScaleY > 0 ? dpi.DpiScaleY : 1.0;
 
-        if (!_isDragging && (Math.Abs(dx) > 5 || Math.Abs(dy) > 5))
+        // Re-anchor smoothly if dragged across monitors with different DPI scales
+        if (Math.Abs(scaleX - _dragDpiScaleX) > 0.001 || Math.Abs(scaleY - _dragDpiScaleY) > 0.001)
+        {
+            _dragDpiScaleX = scaleX;
+            _dragDpiScaleY = scaleY;
+            _dragStartCursorPx = curPx;
+            _windowStartPos = new System.Windows.Point(Left, Top);
+        }
+
+        double dxDip = (curPx.X - _dragStartCursorPx.X) / scaleX;
+        double dyDip = (curPx.Y - _dragStartCursorPx.Y) / scaleY;
+
+        if (!_isDragging && (Math.Abs(dxDip) > 5.0 || Math.Abs(dyDip) > 5.0))
         {
             _isDragging = true;
+            _isAngryHissing = false;
+            _angryShakeRemaining = 0;
+            _dragAnimElapsed = 0;
+            _dragFrameIdx = -1;
+            _dragSwingAngle = 0;
+            _dragSwingVel = 0;
+            _dragSwingTarget = 0;
+            _lastDragWindowX = Left;
+            _isBlinking = false;
+            _bubbleHideTimer.Stop();
+
+            // Show adorable flustered picked-up speech bubble!
+            ShowIdleBubble("被拎起来啦", DragLines[_rng.Next(DragLines.Length)], System.Windows.Media.Color.FromRgb(168, 85, 247));
         }
 
         if (_isDragging)
         {
-            Left = _windowStartPos.X + dx;
-            Top = _windowStartPos.Y + dy;
-
-            double stepDx = curScreen.X - _lastScreenX;
-            _lastScreenX = curScreen.X;
-            _dragSwayTarget = Math.Clamp(-stepDx * 0.65, -13, 13);
-
+            Left = _windowStartPos.X + dxDip;
+            Top = _windowStartPos.Y + dyDip;
             _statusCard?.FollowAnchor(this);
+        }
+    }
+
+    private void FinishDragDrop()
+    {
+        _isDragging = false;
+        _dragSwayTarget = 0;
+        _dragSwingAngle = 0;
+        _dragSwingVel = 0;
+        _dragSwingTarget = 0;
+        _dragFrameIdx = -1;
+        _lastInteractionUtc = DateTime.UtcNow;
+
+        PetImage.RenderTransformOrigin = new System.Windows.Point(0.5, 0.92);
+        RefreshSpriteVisual();
+
+        // Soft landing mochi squish bounce + fade out drag bubble smoothly!
+        TriggerJellyBounce(intensity: 0.92, clickBias: 0, withHop: false);
+        _bubbleHideTimer.Stop();
+        _bubbleHideTimer.Interval = TimeSpan.FromSeconds(1.2);
+        _bubbleHideTimer.Start();
+
+        SavePosition();
+        _statusCard?.FollowAnchor(this);
+    }
+
+    private void PetImage_LostMouseCapture(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        if (!_isMouseDown) return;
+        _isMouseDown = false;
+        if (_isDragging)
+        {
+            FinishDragDrop();
         }
     }
 
@@ -1146,11 +1285,7 @@ public partial class MainWindow : Window
 
         if (_isDragging)
         {
-            _isDragging = false;
-            _dragSwayTarget = 0;
-            TriggerJellyBounce(intensity: 0.72, clickBias: 0, withHop: false);
-            SavePosition();
-            _statusCard?.FollowAnchor(this);
+            FinishDragDrop();
         }
         else
         {
