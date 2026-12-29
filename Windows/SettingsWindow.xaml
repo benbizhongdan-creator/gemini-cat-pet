@@ -114,6 +114,7 @@
                                 <ComboBox x:Name="CmbPetForm" Height="32" FontSize="12.5" Foreground="#1A162B">
                                     <ComboBoxItem Tag="full" Foreground="#1A162B" Content="🐱 Gemini 全身猫娘形态（紫发异瞳连帽卫衣）"/>
                                     <ComboBoxItem Tag="peek" Foreground="#1A162B" Content="👀 Gemini 趴桌仰望形态（单头趴桌 45° 仰望）"/>
+                                    <ComboBoxItem Tag="youen" Foreground="#1A162B" Content="🍊 柚恩不加糖形态（银白短发 1.0 官服 + 90+ 语录）"/>
                                 </ComboBox>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
@@ -156,6 +157,7 @@
 
                         <TextBlock Text="启用的动漫台词 &amp; 变脸包" FontWeight="Bold" Foreground="#C4B5FD" Margin="0,0,0,6"/>
                         <WrapPanel>
+                            <CheckBox x:Name="ChkPackYouen" Content="🍊 柚恩不加糖超全语录包（90+ 实梗，柚恩形态专属）" Margin="0,4,18,4"/>
                             <CheckBox x:Name="ChkPackJojo" Content="JOJO（岸边露伴 / DIO）" Margin="0,4,18,4"/>
                             <CheckBox x:Name="ChkPackGundam" Content="高达（夏亚 / 阿姆罗新人类）" Margin="0,4,18,4"/>
                             <CheckBox x:Name="ChkPackCsm" Content="电锯人（玛奇玛 / 帕瓦电次）" Margin="0,4,18,4"/>
@@ -254,8 +256,8 @@
 
                         <!-- Live Connection Test -->
                         <StackPanel Orientation="Horizontal" Margin="0,4,0,8">
-                            <Button x:Name="BtnTestToken" Content="🧪 立即测试查询" Style="{StaticResource PillButton}" Click="BtnTestToken_Click"/>
-                            <TextBlock x:Name="TxtTestStatus" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#B6AECF" TextWrapping="Wrap" MaxWidth="320"/>
+                            <Button x:Name="BtnTestToken" Content="🧪 立即测试查询" Style="{StaticResource PillButton}" VerticalAlignment="Top" Click="BtnTestToken_Click"/>
+                            <TextBlock x:Name="TxtTestStatus" Margin="12,4,0,0" VerticalAlignment="Top" Foreground="#B6AECF" TextWrapping="Wrap" MaxWidth="295"/>
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
@@ -301,7 +303,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="轻量模型名称（如 gemini-2.5-flash-lite）" Margin="0,0,0,4"/>
+                                <TextBlock Text="轻量模型名称（如 gemini-3.5-flash-lite）" Margin="0,0,0,4"/>
                                 <TextBox x:Name="TxtAiModel" Style="{StaticResource DarkTextBox}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
@@ -311,8 +313,8 @@
                         </Grid>
 
                         <StackPanel Orientation="Horizontal" Margin="0,2,0,8">
-                            <Button x:Name="BtnTestAi" Content="🧪 测试 AI 台词连接" Style="{StaticResource PillButton}" Click="BtnTestAi_Click"/>
-                            <TextBlock x:Name="TxtAiTestStatus" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#B6AECF" TextWrapping="Wrap" MaxWidth="310"/>
+                            <Button x:Name="BtnTestAi" Content="🧪 测试 AI 台词连接" Style="{StaticResource PillButton}" VerticalAlignment="Top" Click="BtnTestAi_Click"/>
+                            <TextBlock x:Name="TxtAiTestStatus" Margin="12,4,0,0" VerticalAlignment="Top" Foreground="#B6AECF" TextWrapping="Wrap" MaxWidth="285"/>
                         </StackPanel>
 
                         <TextBlock x:Name="TxtAiUsageStat"

@@ -27,7 +27,7 @@ public partial class MainWindow : Window
 
     private readonly Dictionary<PetForm, Dictionary<PetExpression, BitmapImage>> _spritesByForm = new();
     private readonly Dictionary<IdleAnimationType, BitmapImage[]> _idleFrames = new();
-    private BitmapImage[] _dragFrames = Array.Empty<BitmapImage>();
+    private readonly Dictionary<PetForm, BitmapImage[]> _dragFramesByForm = new();
     private PetForm _activeForm = PetForm.FullBody;
     private PetExpression _activeExpression = PetExpression.Normal;
     private bool _isBlinking = false;
@@ -89,6 +89,13 @@ public partial class MainWindow : Window
         "悬空了悬空了！小短腿够不到地啦喵～",
         "轻点轻点～要把猫猫搬去哪里摸鱼呀？",
         "晃来晃去的要晕猫啦！快放我下来喵！"
+    };
+    private static readonly string[] YouenDragLines =
+    {
+        "呜哇！别拎柚恩的领子啦，官服蝴蝶结要被拽歪了！",
+        "柚恩蜜造反啦！快把柚恩放回桌面上，短发都要晃乱啦！",
+        "悬空了悬空了！柚恩的小皮鞋够不到地啦！",
+        "晃来晃去要把柚恩晃晕啦！柚恩蜜快放柚恩下来！"
     };
 
     // Comic VFX particle system
@@ -155,17 +162,27 @@ public partial class MainWindow : Window
             TriggerJellyBounce(intensity: 0.9, clickBias: 0.2, withHop: true);
 
             var cd = WorkCountdownService.Compute(_config);
-            string formGreeting = _activeForm == PetForm.DeskPeek
-                ? (cd.IsOffWork
+            string formGreeting = _activeForm switch
+            {
+                PetForm.Youen => cd.IsOffWork
+                    ? "柚恩蜜已经到下班时间啦！干完最后一口不加糖冰美式，立刻光速下班 (*¯︶¯*)"
+                    : $"柚恩蜜好呀～柚恩端着不加糖冰美式上线陪你啦！{cd.ShortSummaryForAi}，别一直戳小心柚恩喊出去哦！",
+                PetForm.DeskPeek => cd.IsOffWork
                     ? "趴桌仰望中～已经到下班时间啦，快拎包溜走喵！👀"
-                    : $"啪叽～本猫趴在桌子上 45° 仰望你啦！{cd.ShortSummaryForAi}，别猛按我脑袋喵 ✦")
-                : (cd.IsOffWork
+                    : $"啪叽～本猫趴在桌子上 45° 仰望你啦！{cd.ShortSummaryForAi}，别猛按我脑袋喵 ✦",
+                _ => cd.IsOffWork
                     ? "喵呜～已经到下班时间啦！双击我或点下方信息栏查看详情喵！"
-                    : $"喵呜～Gemini 猫猫上线啦！{cd.ShortSummaryForAi}，别连续猛戳会哈气喵 ✦");
+                    : $"喵呜～Gemini 猫猫上线啦！{cd.ShortSummaryForAi}，别连续猛戳会哈气喵 ✦"
+            };
 
             ShowQuote(new PetQuote
             {
-                Category = _activeForm == PetForm.DeskPeek ? "Gemini · 趴桌仰望" : "Gemini 猫猫",
+                Category = _activeForm switch
+                {
+                    PetForm.Youen => "🍊 柚恩不加糖",
+                    PetForm.DeskPeek => "Gemini · 趴桌仰望",
+                    _ => "Gemini 猫猫"
+                },
                 Expression = PetExpression.HappySquish,
                 Effect = ComicEffectType.Sparkles,
                 Text = formGreeting
@@ -173,7 +190,7 @@ public partial class MainWindow : Window
 
             if (_config.EnableAiQuotes)
             {
-                _quoteService.PrefetchNow(_config, cd, usedTokens =>
+                _quoteService.PrefetchNow(_config, cd, _activeForm, usedTokens =>
                 {
                     Dispatcher.Invoke(() =>
                     {
@@ -188,10 +205,19 @@ public partial class MainWindow : Window
         Closed += (_, _) => CleanupOnExit();
     }
 
-    private static PetForm ParseForm(string? name) =>
-        string.Equals(name, "peek", StringComparison.OrdinalIgnoreCase)
-            ? PetForm.DeskPeek
-            : PetForm.FullBody;
+    private static PetForm ParseForm(string? name) => (name ?? string.Empty).Trim().ToLowerInvariant() switch
+    {
+        "peek" => PetForm.DeskPeek,
+        "youen" => PetForm.Youen,
+        _ => PetForm.FullBody
+    };
+
+    private static string FormToConfigTag(PetForm form) => form switch
+    {
+        PetForm.DeskPeek => "peek",
+        PetForm.Youen => "youen",
+        _ => "full"
+    };
 
     private void LoadSprites()
     {
@@ -201,6 +227,7 @@ public partial class MainWindow : Window
             (PetExpression.Normal, "normal.png"),
             (PetExpression.Blink, "blink.png"),
             (PetExpression.HappySquish, "happy_squish.png"),
+            (PetExpression.YouenShock, "youen_shock.png"),
             (PetExpression.AngryHiss, "angry_hiss.png"),
             (PetExpression.JojoRohan, "jojo_rohan.png"),
             (PetExpression.JojoDio, "jojo_dio.png"),
@@ -230,17 +257,20 @@ public partial class MainWindow : Window
 
         LoadFormFolder(PetForm.FullBody, "gemini");
         LoadFormFolder(PetForm.DeskPeek, "gemini_peek");
+        LoadFormFolder(PetForm.Youen, "youen");
         LoadIdleFrames(Path.Combine(spritesRoot, "idle"));
-        LoadDragFrames(Path.Combine(spritesRoot, "gemini"));
+        LoadDragFrames(PetForm.FullBody, Path.Combine(spritesRoot, "gemini"));
+        LoadDragFrames(PetForm.DeskPeek, Path.Combine(spritesRoot, "gemini"));
+        LoadDragFrames(PetForm.Youen, Path.Combine(spritesRoot, "youen"));
         RefreshSpriteVisual();
     }
 
-    private void LoadDragFrames(string geminiDir)
+    private void LoadDragFrames(PetForm form, string folderDir)
     {
         var list = new List<BitmapImage>();
         foreach (string f in new[] { "drag_1.png", "drag_2.png" })
         {
-            string full = Path.Combine(geminiDir, f);
+            string full = Path.Combine(folderDir, f);
             if (!File.Exists(full)) continue;
             var bmp = new BitmapImage();
             bmp.BeginInit();
@@ -250,7 +280,19 @@ public partial class MainWindow : Window
             bmp.Freeze();
             list.Add(bmp);
         }
-        _dragFrames = list.ToArray();
+        if (list.Count > 0)
+        {
+            _dragFramesByForm[form] = list.ToArray();
+        }
+    }
+
+    private BitmapImage[] GetActiveDragFrames()
+    {
+        if (_dragFramesByForm.TryGetValue(_activeForm, out var arr) && arr.Length > 0)
+            return arr;
+        if (_dragFramesByForm.TryGetValue(PetForm.FullBody, out var fb) && fb.Length > 0)
+            return fb;
+        return Array.Empty<BitmapImage>();
     }
 
     private void LoadIdleFrames(string idleDir)
@@ -325,19 +367,28 @@ public partial class MainWindow : Window
 
     private void UpdateFormActionLabels()
     {
-        bool isPeek = _activeForm == PetForm.DeskPeek;
-        MenuSwitchForm.Header = isPeek
-            ? "🔄 切换为 🐱 Gemini 全身猫娘形态"
-            : "🔄 切换为 👀 Gemini 趴桌 45° 仰望形态";
+        MenuFormFull.IsChecked = _activeForm == PetForm.FullBody;
+        MenuFormPeek.IsChecked = _activeForm == PetForm.DeskPeek;
+        MenuFormYouen.IsChecked = _activeForm == PetForm.Youen;
 
         BtnSwitchForm.ApplyTemplate();
         if (BtnSwitchForm.Template.FindName("TxtFormGlyph", BtnSwitchForm) is TextBlock tb)
         {
-            tb.Text = isPeek ? "🐱" : "👀";
+            tb.Text = _activeForm switch
+            {
+                PetForm.FullBody => "👀",
+                PetForm.DeskPeek => "🍊",
+                PetForm.Youen => "🐱",
+                _ => "👀"
+            };
         }
-        BtnSwitchForm.ToolTip = isPeek
-            ? "点击切换回 Gemini 全身猫娘形态"
-            : "点击切换为 Gemini 趴桌 45° 仰望大头形态";
+        BtnSwitchForm.ToolTip = _activeForm switch
+        {
+            PetForm.FullBody => "点击切换为 👀 Gemini 趴桌仰望形态（右键可直选 🍊 柚恩）",
+            PetForm.DeskPeek => "点击切换为 🍊 柚恩不加糖形态（银白短发官服 + 90+ 语录）",
+            PetForm.Youen => "点击切换回 🐱 Gemini 全身猫娘形态",
+            _ => "一键切换桌宠形态"
+        };
     }
 
     private void SyncAutoStartIndicators()
@@ -393,9 +444,11 @@ public partial class MainWindow : Window
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("✦ 查看 Token 余量与下班倒计时", null, (_, _) => Dispatcher.Invoke(ToggleStatusCard));
-        menu.Items.Add("🔄 切换形态（全身猫娘 ⇄ 趴桌仰望）", null, (_, _) => Dispatcher.Invoke(SwitchPetForm));
+        menu.Items.Add("🐱 切换形态：Gemini 全身猫娘", null, (_, _) => Dispatcher.Invoke(() => SwitchToPetForm(PetForm.FullBody)));
+        menu.Items.Add("👀 切换形态：Gemini 趴桌仰望", null, (_, _) => Dispatcher.Invoke(() => SwitchToPetForm(PetForm.DeskPeek)));
+        menu.Items.Add("🍊 切换形态：柚恩不加糖（银白短发）", null, (_, _) => Dispatcher.Invoke(() => SwitchToPetForm(PetForm.Youen)));
         menu.Items.Add("🎬 播放随机待机动画", null, (_, _) => Dispatcher.Invoke(StartRandomIdleAnimation));
-        menu.Items.Add("🐾 戳一下（随机台词 + 变脸）", null, (_, _) => Dispatcher.Invoke(() => PerformPoke(0)));
+        menu.Items.Add("🐾 戳一下（随机台词 + 表情）", null, (_, _) => Dispatcher.Invoke(() => PerformPoke(0)));
         menu.Items.Add(new Forms.ToolStripSeparator());
 
         _trayHudItem = new Forms.ToolStripMenuItem("📊 显示底部下班与 Token 栏")
@@ -552,15 +605,27 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== Form Switching (Gemini Full-Body <-> Gemini Desk-Peek 45° Head) ====================
+    // ==================== Form Switching (Gemini Full-Body <-> Gemini Desk-Peek <-> Youen) ====================
 
     private void SwitchPetForm()
     {
+        PetForm next = _activeForm switch
+        {
+            PetForm.FullBody => PetForm.DeskPeek,
+            PetForm.DeskPeek => PetForm.Youen,
+            _ => PetForm.FullBody
+        };
+        SwitchToPetForm(next);
+    }
+
+    private void SwitchToPetForm(PetForm target)
+    {
         StopIdleAnimation(resetToNormal: false);
         _lastInteractionUtc = DateTime.UtcNow;
-        _activeForm = _activeForm == PetForm.FullBody ? PetForm.DeskPeek : PetForm.FullBody;
-        _config.CurrentForm = _activeForm == PetForm.DeskPeek ? "peek" : "full";
+        _activeForm = target;
+        _config.CurrentForm = FormToConfigTag(target);
         _configService.Save(_config);
+        _quoteService.ClearAiCache();
 
         _isAngryHissing = false;
         _recentPokes.Clear();
@@ -568,17 +633,37 @@ public partial class MainWindow : Window
         SavePosition();
         _statusCard?.FollowAnchor(this);
 
+        if (_config.EnableAiQuotes)
+        {
+            _quoteService.PrefetchNow(_config, WorkCountdownService.Compute(_config), _activeForm, usedTokens =>
+            {
+                Dispatcher.Invoke(() =>
+                {
+                    _config.SessionAiTokensUsed += usedTokens;
+                    _configService.Save(_config);
+                });
+            });
+        }
+
         // Squishy transformation bounce + sparkles!
-        TriggerJellyBounce(intensity: 1.18, clickBias: 0.35, withHop: _activeForm == PetForm.FullBody);
+        TriggerJellyBounce(intensity: 1.18, clickBias: 0.35, withHop: _activeForm != PetForm.DeskPeek);
         ShowQuote(new PetQuote
         {
-            Category = _activeForm == PetForm.DeskPeek ? "形态切换 · 趴桌仰望" : "形态切换 · 全身猫娘",
+            Category = _activeForm switch
+            {
+                PetForm.Youen => "🍊 形态切换 · 柚恩不加糖",
+                PetForm.DeskPeek => "形态切换 · 趴桌仰望",
+                _ => "形态切换 · 全身猫娘"
+            },
             Expression = _activeForm == PetForm.DeskPeek ? PetExpression.Normal : PetExpression.HappySquish,
             Effect = ComicEffectType.Sparkles,
-            Text = _activeForm == PetForm.DeskPeek
-                ? "啪叽～只留一颗圆滚滚小脑袋趴在桌上 45° 仰望你啦喵！👀"
-                : "咻——变回全身软萌 Gemini 猫娘形态！继续 Q 弹陪摸鱼喵 🐱"
-        }, durationSec: 4.0);
+            Text = _activeForm switch
+            {
+                PetForm.Youen => "柚恩上线啦！端着不加糖冰美式陪柚恩蜜熬到 18:00，不许在桌面刷“想了”哦 (*¯︶¯*)",
+                PetForm.DeskPeek => "啪叽～只留一颗圆滚滚小脑袋趴在桌上 45° 仰望你啦喵！👀",
+                _ => "咻——变回全身软萌 Gemini 猫娘形态！继续 Q 弹陪摸鱼喵 🐱"
+            }
+        }, durationSec: 4.5);
     }
 
     private void ToggleAutoStart()
@@ -674,13 +759,14 @@ public partial class MainWindow : Window
         if (_isDragging)
         {
             _dragAnimElapsed += dt;
-            if (_dragFrames.Length >= 2)
+            var dragFrames = GetActiveDragFrames();
+            if (dragFrames.Length >= 2)
             {
-                int idx = ((int)(_dragAnimElapsed / 0.165)) % _dragFrames.Length;
+                int idx = ((int)(_dragAnimElapsed / 0.165)) % dragFrames.Length;
                 if (idx != _dragFrameIdx)
                 {
                     _dragFrameIdx = idx;
-                    PetImage.Source = _dragFrames[idx];
+                    PetImage.Source = dragFrames[idx];
                 }
             }
 
@@ -747,6 +833,8 @@ public partial class MainWindow : Window
     {
         if (!_config.EnableIdleAnimations || _activeIdleAnim != IdleAnimationType.None || _isAngryHissing || _isDragging || _isMouseDown)
             return;
+        if (_activeForm == PetForm.Youen)
+            return; // Keep Youen form in her authentic Youen persona unless user manually triggers anime idle!
         if (_activeForm == PetForm.DeskPeek && !_config.AllowIdleAnimInPeekForm)
             return;
         if (_idleFrames.Count == 0)
@@ -1153,6 +1241,18 @@ public partial class MainWindow : Window
             ? PetExpression.Blink
             : _activeExpression;
 
+        // Graceful expression mapping for Youen form if an anime-only expression is triggered manually
+        if (_activeForm == PetForm.Youen && !dict.ContainsKey(key))
+        {
+            key = key switch
+            {
+                PetExpression.JojoRohan or PetExpression.JojoDio => PetExpression.AngryHiss,
+                PetExpression.GundamNewtype or PetExpression.CsmMakima => PetExpression.YouenShock,
+                PetExpression.CsmDenjiPower => PetExpression.HappySquish,
+                _ => PetExpression.Normal
+            };
+        }
+
         if (dict.TryGetValue(key, out var bmp) || dict.TryGetValue(PetExpression.Normal, out bmp))
         {
             PetImage.Source = bmp;
@@ -1245,8 +1345,15 @@ public partial class MainWindow : Window
             _isBlinking = false;
             _bubbleHideTimer.Stop();
 
-            // Show adorable flustered picked-up speech bubble!
-            ShowIdleBubble("被拎起来啦", DragLines[_rng.Next(DragLines.Length)], System.Windows.Media.Color.FromRgb(168, 85, 247));
+            // Show adorable flustered picked-up speech bubble matching active character!
+            if (_activeForm == PetForm.Youen)
+            {
+                ShowIdleBubble("🍊 柚恩被拎起来啦", YouenDragLines[_rng.Next(YouenDragLines.Length)], System.Windows.Media.Color.FromRgb(234, 88, 12));
+            }
+            else
+            {
+                ShowIdleBubble("被拎起来啦", DragLines[_rng.Next(DragLines.Length)], System.Windows.Media.Color.FromRgb(168, 85, 247));
+            }
         }
 
         if (_isDragging)
@@ -1364,7 +1471,7 @@ public partial class MainWindow : Window
         TriggerJellyBounce(intensity: 1.08, clickBias: clickBias, withHop: _rng.NextDouble() < 0.35);
 
         var countdown = WorkCountdownService.Compute(_config);
-        var quote = _quoteService.GetNextQuote(_config, countdown, usedTokens =>
+        var quote = _quoteService.GetNextQuote(_config, countdown, _activeForm, usedTokens =>
         {
             Dispatcher.Invoke(() =>
             {
@@ -1456,7 +1563,8 @@ public partial class MainWindow : Window
 
     private static string GetExpressionDisplayTag(PetQuote quote) => quote.Expression switch
     {
-        PetExpression.AngryHiss => $"😾 {quote.Category}",
+        PetExpression.AngryHiss => quote.Category.Contains("柚恩") ? $"💢 {quote.Category}" : $"😾 {quote.Category}",
+        PetExpression.YouenShock => $"😱 {quote.Category}",
         PetExpression.JojoRohan => "JOJO · 岸边露伴",
         PetExpression.JojoDio => "JOJO · DIO",
         PetExpression.GundamNewtype => "高达 · 新人类",
@@ -1467,8 +1575,17 @@ public partial class MainWindow : Window
 
     private static SolidColorBrush GetTagBrush(string category, PetExpression expr)
     {
-        if (expr == PetExpression.AngryHiss || category.Contains("警告"))
+        if (expr == PetExpression.AngryHiss || category.Contains("警告") || category.Contains("红温") || category.Contains("出去"))
             return new SolidColorBrush(System.Windows.Media.Color.FromRgb(220, 38, 38));
+
+        if (category.Contains("柚恩"))
+        {
+            if (category.Contains("圣经") || category.Contains("才艺") || category.Contains("冰美式"))
+                return new SolidColorBrush(System.Windows.Media.Color.FromRgb(234, 88, 12)); // Signature Youen tangerine orange!
+            if (category.Contains("曹操"))
+                return new SolidColorBrush(System.Windows.Media.Color.FromRgb(180, 83, 9));
+            return new SolidColorBrush(System.Windows.Media.Color.FromRgb(2, 132, 199)); // Cool sky-blue matching her official 1.0 ribbon!
+        }
 
         return category switch
         {
@@ -1709,7 +1826,7 @@ public partial class MainWindow : Window
             }
             if (_config.EnableAiQuotes)
             {
-                _quoteService.PrefetchNow(_config, WorkCountdownService.Compute(_config), usedTokens =>
+                _quoteService.PrefetchNow(_config, WorkCountdownService.Compute(_config), _activeForm, usedTokens =>
                 {
                     Dispatcher.Invoke(() =>
                     {
@@ -1736,13 +1853,16 @@ public partial class MainWindow : Window
     private void BottomHudInfo_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => ToggleStatusCard();
 
     private void MenuOpenStatus_Click(object sender, RoutedEventArgs e) => ToggleStatusCard();
-    private void MenuSwitchForm_Click(object sender, RoutedEventArgs e) => SwitchPetForm();
+    private void MenuFormFull_Click(object sender, RoutedEventArgs e) => SwitchToPetForm(PetForm.FullBody);
+    private void MenuFormPeek_Click(object sender, RoutedEventArgs e) => SwitchToPetForm(PetForm.DeskPeek);
+    private void MenuFormYouen_Click(object sender, RoutedEventArgs e) => SwitchToPetForm(PetForm.Youen);
     private void MenuPoke_Click(object sender, RoutedEventArgs e) => PerformPoke(0);
     private void MenuIdleJojo_Click(object sender, RoutedEventArgs e) => StartIdleAnimation(IdleAnimationType.JojoOra);
     private void MenuIdleChainsaw_Click(object sender, RoutedEventArgs e) => StartIdleAnimation(IdleAnimationType.ChainsawTransform);
     private void MenuIdleGundam_Click(object sender, RoutedEventArgs e) => StartIdleAnimation(IdleAnimationType.GundamLaunch);
     private void MenuIdleRandom_Click(object sender, RoutedEventArgs e) => StartRandomIdleAnimation();
     private void MenuFaceHiss_Click(object sender, RoutedEventArgs e) => TriggerSpecificExpression(PetExpression.AngryHiss);
+    private void MenuFaceYouenShock_Click(object sender, RoutedEventArgs e) => TriggerSpecificExpression(PetExpression.YouenShock);
     private void MenuFaceRohan_Click(object sender, RoutedEventArgs e) => TriggerSpecificExpression(PetExpression.JojoRohan);
     private void MenuFaceDio_Click(object sender, RoutedEventArgs e) => TriggerSpecificExpression(PetExpression.JojoDio);
     private void MenuFaceGundam_Click(object sender, RoutedEventArgs e) => TriggerSpecificExpression(PetExpression.GundamNewtype);

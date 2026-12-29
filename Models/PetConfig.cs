@@ -6,7 +6,8 @@ namespace GeminiCatPet.Models;
 public enum PetForm
 {
     FullBody,
-    DeskPeek
+    DeskPeek,
+    Youen
 }
 
 public enum PetExpression
@@ -14,6 +15,7 @@ public enum PetExpression
     Normal,
     Blink,
     HappySquish,
+    YouenShock,
     AngryHiss,
     JojoRohan,
     JojoDio,
@@ -65,7 +67,7 @@ public class TokenQuotaResult
 public class PetConfig
 {
     // Appearance & Window
-    public string CurrentForm { get; set; } = "full"; // "full" (全身猫娘) | "peek" (趴桌45°仰望大头)
+    public string CurrentForm { get; set; } = "full"; // "full" (全身猫娘) | "peek" (趴桌45°仰望大头) | "youen" (柚恩不加糖)
     public double PetScale { get; set; } = 1.0;
     public bool AlwaysOnTop { get; set; } = true;
     public bool ShowBottomHud { get; set; } = true;
@@ -106,9 +108,10 @@ public class PetConfig
     public int AiMaxTokens { get; set; } = 48;
     public long SessionAiTokensUsed { get; set; } = 0;
 
-    // Enabled Anime Packs
+    // Enabled Anime & Character Packs
     public bool EnableJojoPack { get; set; } = true;
     public bool EnableGundamPack { get; set; } = true;
     public bool EnableChainsawManPack { get; set; } = true;
     public bool EnableCatDailyPack { get; set; } = true;
+    public bool EnableYouenPack { get; set; } = true;
 }

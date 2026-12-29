@@ -51,6 +51,7 @@ public partial class SettingsWindow : Window
         ChkEnableIdleAnims.IsChecked = c.EnableIdleAnimations;
         TxtIdleInterval.Text = Math.Clamp(c.IdleAnimationIntervalSec, 15, 600).ToString();
         ChkIdleInPeekForm.IsChecked = c.AllowIdleAnimInPeekForm;
+        ChkPackYouen.IsChecked = c.EnableYouenPack;
         ChkPackJojo.IsChecked = c.EnableJojoPack;
         ChkPackGundam.IsChecked = c.EnableGundamPack;
         ChkPackCsm.IsChecked = c.EnableChainsawManPack;
@@ -78,7 +79,12 @@ public partial class SettingsWindow : Window
 
     private void SelectFormTag(string tag)
     {
-        string target = string.Equals(tag, "peek", StringComparison.OrdinalIgnoreCase) ? "peek" : "full";
+        string target = (tag ?? "full").Trim().ToLowerInvariant() switch
+        {
+            "peek" => "peek",
+            "youen" => "youen",
+            _ => "full"
+        };
         foreach (ComboBoxItem item in CmbPetForm.Items)
         {
             if (string.Equals(item.Tag?.ToString(), target, StringComparison.OrdinalIgnoreCase))
@@ -176,6 +182,7 @@ public partial class SettingsWindow : Window
             IdleAnimationIntervalSec = idleSec,
             AllowIdleAnimInPeekForm = ChkIdleInPeekForm.IsChecked == true,
 
+            EnableYouenPack = ChkPackYouen.IsChecked == true,
             EnableJojoPack = ChkPackJojo.IsChecked == true,
             EnableGundamPack = ChkPackGundam.IsChecked == true,
             EnableChainsawManPack = ChkPackCsm.IsChecked == true,
@@ -234,7 +241,13 @@ public partial class SettingsWindow : Window
         {
             var cfg = BuildConfigFromUi();
             var cd = WorkCountdownService.Compute(cfg);
-            var res = await _quoteService.TestAiQuoteAsync(cfg, cd);
+            PetForm activeForm = cfg.CurrentForm switch
+            {
+                "peek" => PetForm.DeskPeek,
+                "youen" => PetForm.Youen,
+                _ => PetForm.FullBody
+            };
+            var res = await _quoteService.TestAiQuoteAsync(cfg, cd, activeForm);
             if (res.Success)
             {
                 if (res.TokensUsed > 0)
@@ -267,21 +280,21 @@ public partial class SettingsWindow : Window
     private void PresetGemini_Click(object sender, RoutedEventArgs e)
     {
         TxtAiUrl.Text = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
-        TxtAiModel.Text = "gemini-2.5-flash-lite";
+        TxtAiModel.Text = "gemini-3.5-flash-lite";
         TxtAiMaxTokens.Text = "96";
     }
 
     private void PresetVertexExpress_Click(object sender, RoutedEventArgs e)
     {
         TxtAiUrl.Text = "https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent";
-        TxtAiModel.Text = "gemini-2.5-flash-lite";
+        TxtAiModel.Text = "gemini-3.5-flash-lite";
         TxtAiMaxTokens.Text = "96";
     }
 
     private void PresetOpenRouter_Click(object sender, RoutedEventArgs e)
     {
         TxtAiUrl.Text = "https://openrouter.ai/api/v1/chat/completions";
-        TxtAiModel.Text = "google/gemini-2.5-flash-lite";
+        TxtAiModel.Text = "google/gemini-3.5-flash-lite";
         TxtAiMaxTokens.Text = "64";
     }
 

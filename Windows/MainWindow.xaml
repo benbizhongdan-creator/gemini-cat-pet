@@ -16,8 +16,12 @@
     <Window.ContextMenu>
         <ContextMenu x:Name="PetContextMenu" FontFamily="Microsoft YaHei UI" FontSize="12.5">
             <MenuItem Header="✦ 查看 Token 余量 &amp; 下班倒计时" Click="MenuOpenStatus_Click" FontWeight="SemiBold"/>
-            <MenuItem x:Name="MenuSwitchForm" Header="🔄 切换形态（全身猫娘 ⇄ 趴桌仰望大头）" Click="MenuSwitchForm_Click" FontWeight="SemiBold"/>
-            <MenuItem Header="🐾 戳一下（随机台词 + 动漫变脸）" Click="MenuPoke_Click"/>
+            <MenuItem Header="🔄 切换桌宠形态" FontWeight="SemiBold">
+                <MenuItem x:Name="MenuFormFull" Header="🐱 Gemini 全身猫娘形态" IsCheckable="True" Click="MenuFormFull_Click"/>
+                <MenuItem x:Name="MenuFormPeek" Header="👀 Gemini 趴桌 45° 仰望形态" IsCheckable="True" Click="MenuFormPeek_Click"/>
+                <MenuItem x:Name="MenuFormYouen" Header="🍊 柚恩不加糖形态（银白短发官服 + 90+ 语录）" IsCheckable="True" Click="MenuFormYouen_Click"/>
+            </MenuItem>
+            <MenuItem Header="🐾 戳一下（随机台词 + 表情）" Click="MenuPoke_Click"/>
             <MenuItem Header="🎬 待机动画点播">
                 <MenuItem Header="👊 JOJO · 承太郎与白金猫之星欧拉" Click="MenuIdleJojo_Click"/>
                 <MenuItem Header="🪚 电锯人 · 拉绳变身电锯猫恶魔" Click="MenuIdleChainsaw_Click"/>
@@ -27,7 +31,8 @@
             </MenuItem>
             <Separator/>
             <MenuItem Header="🎭 趣味表情与动作点播">
-                <MenuItem Header="😾 炸毛哈气「哈——！！别戳啦！」" Click="MenuFaceHiss_Click"/>
+                <MenuItem Header="😾 生气爆发（哈气 / 柚恩「出去！」）" Click="MenuFaceHiss_Click"/>
+                <MenuItem Header="😱 柚恩 · 破防傻眼「CPU 烧干」" Click="MenuFaceYouenShock_Click"/>
                 <Separator/>
                 <MenuItem Header="JOJO · 岸边露伴「但是，我拒绝！」" Click="MenuFaceRohan_Click"/>
                 <MenuItem Header="JOJO · DIO「我不做人啦！」" Click="MenuFaceDio_Click"/>
@@ -248,13 +253,13 @@
                     </Button.Template>
                 </Button>
 
-                <!-- Switch Pet Form (Gemini Full-Body <-> Gemini Desk-Peek 45-deg Head) -->
+                <!-- Switch Pet Form (Gemini Full-Body <-> Gemini Desk-Peek <-> Youen) -->
                 <Button x:Name="BtnSwitchForm"
                         Width="30"
                         Height="30"
                         Margin="0,0,0,6"
                         HorizontalAlignment="Center"
-                        ToolTip="一键切换形态（Gemini 全身猫娘 ⇄ 趴桌 45° 仰望大头）"
+                        ToolTip="一键切换形态（Gemini 全身 ⇄ 趴桌仰望 ⇄ 🍊 柚恩不加糖）"
                         Click="BtnSwitchForm_Click"
                         Cursor="Hand">
                     <Button.Template>
