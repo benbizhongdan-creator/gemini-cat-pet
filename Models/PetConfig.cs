@@ -72,6 +72,7 @@ public class PetConfig
     public bool AlwaysOnTop { get; set; } = true;
     public bool ShowBottomHud { get; set; } = true;
     public bool EnableAutoStart { get; set; } = false;
+    public bool EnableEverythingHotkey { get; set; } = true;
     public double WindowLeft { get; set; } = -1;
     public double WindowTop { get; set; } = -1;
     public bool EnableIdleBreathing { get; set; } = true;

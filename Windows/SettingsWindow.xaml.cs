@@ -45,6 +45,7 @@ public partial class SettingsWindow : Window
         TxtAutoStartPath.Text = autoOn
             ? $"当前自启指向：{System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(regPath) ?? "")}\\{System.IO.Path.GetFileName(regPath)}"
             : "当前未开启开机自启";
+        ChkEverythingHotkey.IsChecked = c.EnableEverythingHotkey;
         ChkTopmost.IsChecked = c.AlwaysOnTop;
         ChkBreathing.IsChecked = c.EnableIdleBreathing;
         ChkAutoBlink.IsChecked = c.EnableAutoBlink;
@@ -170,6 +171,7 @@ public partial class SettingsWindow : Window
             RagePokeThreshold = rageTh,
             ShowBottomHud = ChkShowBottomHud.IsChecked == true,
             EnableAutoStart = ChkAutoStart.IsChecked == true,
+            EnableEverythingHotkey = ChkEverythingHotkey.IsChecked == true,
 
             OffWorkTime = string.IsNullOrWhiteSpace(TxtOffWorkTime.Text) ? "18:00" : TxtOffWorkTime.Text.Trim(),
             WorkStartTime = string.IsNullOrWhiteSpace(TxtWorkStartTime.Text) ? "09:00" : TxtWorkStartTime.Text.Trim(),

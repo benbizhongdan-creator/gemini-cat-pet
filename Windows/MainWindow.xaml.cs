@@ -2,11 +2,13 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
@@ -23,7 +25,23 @@ public partial class MainWindow : Window
     private readonly ConfigService _configService = new();
     private readonly TokenQuotaService _tokenQuotaService = new();
     private readonly QuoteService _quoteService = new();
+    private readonly EverythingService _everythingService = new();
     private PetConfig _config;
+
+    // Optional Global Hotkey (Alt+E) for Everything Instant Search
+    private const int WM_HOTKEY = 0x0312;
+    private const int HOTKEY_ID_EVERYTHING = 0x4556;
+    private const uint MOD_ALT = 0x0001;
+    private const uint MOD_NOREPEAT = 0x4000;
+    private const uint VK_E = 0x45;
+    private HwndSource? _mainHwndSource;
+    private bool _hotkeyRegistered = false;
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
     private readonly Dictionary<PetForm, Dictionary<PetExpression, BitmapImage>> _spritesByForm = new();
     private readonly Dictionary<IdleAnimationType, BitmapImage[]> _idleFrames = new();
@@ -108,6 +126,7 @@ public partial class MainWindow : Window
 
     // Child windows & System Tray
     private StatusCardWindow? _statusCard;
+    private EverythingSearchWindow? _searchWindow;
     private SettingsWindow? _settingsWindow;
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _trayHudItem;
@@ -155,6 +174,12 @@ public partial class MainWindow : Window
         _hudTokenRefreshTimer.Start();
 
         CompositionTarget.Rendering += OnRenderFrame;
+        SourceInitialized += (_, _) =>
+        {
+            _mainHwndSource = HwndSource.FromVisual(this) as HwndSource;
+            _mainHwndSource?.AddHook(MainWindowWndProc);
+            SyncEverythingHotkey();
+        };
         Loaded += async (_, _) =>
         {
             UpdateBottomHudCountdown();
@@ -362,7 +387,33 @@ public partial class MainWindow : Window
         UpdateFormActionLabels();
         RefreshSpriteVisual();
         UpdateBottomHudCountdown();
+        SyncEverythingHotkey();
         _statusCard?.SetTopmost(_config.AlwaysOnTop);
+        _searchWindow?.SetTopmost(_config.AlwaysOnTop);
+    }
+
+    private void SyncEverythingHotkey()
+    {
+        if (_mainHwndSource == null || _mainHwndSource.Handle == IntPtr.Zero) return;
+        if (_config.EnableEverythingHotkey && !_hotkeyRegistered)
+        {
+            _hotkeyRegistered = RegisterHotKey(_mainHwndSource.Handle, HOTKEY_ID_EVERYTHING, MOD_ALT | MOD_NOREPEAT, VK_E);
+        }
+        else if (!_config.EnableEverythingHotkey && _hotkeyRegistered)
+        {
+            UnregisterHotKey(_mainHwndSource.Handle, HOTKEY_ID_EVERYTHING);
+            _hotkeyRegistered = false;
+        }
+    }
+
+    private IntPtr MainWindowWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_ID_EVERYTHING)
+        {
+            Dispatcher.BeginInvoke(ToggleEverythingSearch);
+            handled = true;
+        }
+        return IntPtr.Zero;
     }
 
     private void UpdateFormActionLabels()
@@ -443,6 +494,7 @@ public partial class MainWindow : Window
             : System.Drawing.SystemIcons.Application;
 
         var menu = new Forms.ContextMenuStrip();
+        menu.Items.Add("🔍 Everything 极速搜文件（Alt+E · 防卡死）", null, (_, _) => Dispatcher.Invoke(ToggleEverythingSearch));
         menu.Items.Add("✦ 查看 Token 余量与下班倒计时", null, (_, _) => Dispatcher.Invoke(ToggleStatusCard));
         menu.Items.Add("🐱 切换形态：Gemini 全身猫娘", null, (_, _) => Dispatcher.Invoke(() => SwitchToPetForm(PetForm.FullBody)));
         menu.Items.Add("👀 切换形态：Gemini 趴桌仰望", null, (_, _) => Dispatcher.Invoke(() => SwitchToPetForm(PetForm.DeskPeek)));
@@ -495,6 +547,24 @@ public partial class MainWindow : Window
         _hudClockTimer.Stop();
         _hudTokenRefreshTimer.Stop();
         SavePosition();
+
+        if (_hotkeyRegistered && _mainHwndSource != null && _mainHwndSource.Handle != IntPtr.Zero)
+        {
+            UnregisterHotKey(_mainHwndSource.Handle, HOTKEY_ID_EVERYTHING);
+            _hotkeyRegistered = false;
+        }
+        if (_mainHwndSource != null)
+        {
+            _mainHwndSource.RemoveHook(MainWindowWndProc);
+            _mainHwndSource = null;
+        }
+
+        if (_searchWindow != null)
+        {
+            _searchWindow.ForceClose();
+            _searchWindow = null;
+        }
+        _everythingService.Dispose();
 
         if (_statusCard != null)
         {
@@ -1777,7 +1847,25 @@ public partial class MainWindow : Window
         }
     }
 
-    // ==================== Child Windows: Status Card & Settings ====================
+    // ==================== Child Windows: Everything Search, Status Card & Settings ====================
+
+    private void ToggleEverythingSearch()
+    {
+        if (_searchWindow != null && _searchWindow.IsVisible)
+        {
+            _searchWindow.Hide();
+            return;
+        }
+
+        if (_searchWindow == null)
+        {
+            _searchWindow = new EverythingSearchWindow(_everythingService, () => _activeForm);
+        }
+
+        _searchWindow.SetTopmost(_config.AlwaysOnTop);
+        _searchWindow.OpenAndFocus(this);
+        TriggerJellyBounce(intensity: 0.72, clickBias: 0, withHop: false);
+    }
 
     private void ToggleStatusCard()
     {
@@ -1846,12 +1934,14 @@ public partial class MainWindow : Window
     // ==================== Button & Context Menu Handlers ====================
 
     private void BtnStatusCard_Click(object sender, RoutedEventArgs e) => ToggleStatusCard();
+    private void BtnEverythingSearch_Click(object sender, RoutedEventArgs e) => ToggleEverythingSearch();
     private void BtnSwitchForm_Click(object sender, RoutedEventArgs e) => SwitchPetForm();
     private void BtnToggleHud_Click(object sender, RoutedEventArgs e) => ToggleBottomHud();
     private void BtnHideHud_Click(object sender, RoutedEventArgs e) => ToggleBottomHud();
     private void BtnSettings_Click(object sender, RoutedEventArgs e) => OpenSettings();
     private void BottomHudInfo_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => ToggleStatusCard();
 
+    private void MenuOpenSearch_Click(object sender, RoutedEventArgs e) => ToggleEverythingSearch();
     private void MenuOpenStatus_Click(object sender, RoutedEventArgs e) => ToggleStatusCard();
     private void MenuFormFull_Click(object sender, RoutedEventArgs e) => SwitchToPetForm(PetForm.FullBody);
     private void MenuFormPeek_Click(object sender, RoutedEventArgs e) => SwitchToPetForm(PetForm.DeskPeek);
@@ -1879,6 +1969,7 @@ public partial class MainWindow : Window
         _config.AlwaysOnTop = MenuTopmost.IsChecked;
         Topmost = _config.AlwaysOnTop;
         _statusCard?.SetTopmost(_config.AlwaysOnTop);
+        _searchWindow?.SetTopmost(_config.AlwaysOnTop);
         _configService.Save(_config);
     }
 

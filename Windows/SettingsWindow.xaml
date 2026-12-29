@@ -132,6 +132,7 @@
                         <CheckBox x:Name="ChkShowBottomHud" Content="📊 在桌宠下方常驻显示实时下班倒计时与 Token 余量"/>
                         <CheckBox x:Name="ChkAutoStart" Content="🚀 开机自动启动 Gemini 猫娘桌宠（Windows 启动项，升级自动同步路径）"/>
                         <TextBlock x:Name="TxtAutoStartPath" FontSize="11" Foreground="#8F84B3" Margin="22,0,0,4" TextWrapping="Wrap"/>
+                        <CheckBox x:Name="ChkEverythingHotkey" Content="🔍 启用全局快捷键 Alt+E 随时呼出 Everything 极速搜文件（防卡死打开）"/>
                         <CheckBox x:Name="ChkTopmost" Content="📌 始终置顶显示在其他窗口上方"/>
                         <CheckBox x:Name="ChkBreathing" Content="开启待机轻呼吸 Q 弹微动"/>
                         <CheckBox x:Name="ChkAutoBlink" Content="开启待机自然眨眼动画"/>
