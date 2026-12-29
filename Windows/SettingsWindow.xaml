@@ -60,16 +60,29 @@
         </Grid.RowDefinitions>
 
         <!-- Title Banner -->
-        <StackPanel Grid.Row="0" Margin="0,0,0,12">
-            <TextBlock Text="✦ Gemini 猫娘桌宠 · 个性化设置"
-                       FontSize="18"
-                       FontWeight="Bold"
-                       Foreground="#FAF5FF"/>
-            <TextBlock Text="配置你的下班倒计时、Token 余量查询接口，以及低耗 AI 动漫台词"
-                       FontSize="12"
-                       Foreground="#9E93BF"
-                       Margin="0,3,0,0"/>
-        </StackPanel>
+        <DockPanel Grid.Row="0" Margin="0,0,0,12">
+            <Button x:Name="BtnOpenChangelog"
+                    DockPanel.Dock="Right"
+                    Content="ℹ 版本 &amp; 更新日志"
+                    Style="{StaticResource PillButton}"
+                    VerticalAlignment="Center"
+                    Click="BtnOpenChangelog_Click"/>
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <TextBlock Text="✦ Gemini 猫娘桌宠 · 个性化设置"
+                               FontSize="18"
+                               FontWeight="Bold"
+                               Foreground="#FAF5FF"/>
+                    <Border Margin="8,0,0,0" CornerRadius="7" Padding="6,1.5" Background="#4C2E8C" VerticalAlignment="Center">
+                        <TextBlock x:Name="TxtSettingsVersion" Text="v1.4.3" FontSize="11" FontWeight="Bold" Foreground="#FAF5FF"/>
+                    </Border>
+                </StackPanel>
+                <TextBlock Text="配置你的下班倒计时、Token 余量查询接口，以及低耗 AI 动漫台词"
+                           FontSize="12"
+                           Foreground="#9E93BF"
+                           Margin="0,3,0,0"/>
+            </StackPanel>
+        </DockPanel>
 
         <!-- Tabs -->
         <TabControl Grid.Row="1"

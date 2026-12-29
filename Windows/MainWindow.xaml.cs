@@ -128,6 +128,7 @@ public partial class MainWindow : Window
     private StatusCardWindow? _statusCard;
     private EverythingSearchWindow? _searchWindow;
     private SettingsWindow? _settingsWindow;
+    private AboutWindow? _aboutWindow;
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _trayHudItem;
     private Forms.ToolStripMenuItem? _trayAutoStartItem;
@@ -142,6 +143,7 @@ public partial class MainWindow : Window
         ApplyVisualConfig();
         RestoreOrDefaultPosition();
         SetupSystemTray();
+        MenuAbout.Header = $"ℹ 版本信息 & 更新日志（{AppVersionInfo.CurrentVersion}）";
         AutoStartService.SyncCurrentPathIfEnabled();
         SyncAutoStartIndicators();
 
@@ -484,7 +486,7 @@ public partial class MainWindow : Window
     {
         _trayIcon = new Forms.NotifyIcon
         {
-            Text = "Gemini 猫娘桌宠 · 双击查 Token & 下班倒计时",
+            Text = $"Gemini 猫娘桌宠 {AppVersionInfo.CurrentVersion} · Alt+E 搜文件",
             Visible = true
         };
 
@@ -520,6 +522,7 @@ public partial class MainWindow : Window
         menu.Items.Add(_trayAutoStartItem);
 
         menu.Items.Add("⚙ 打开设置", null, (_, _) => Dispatcher.Invoke(OpenSettings));
+        menu.Items.Add($"ℹ 版本信息 & 更新日志（{AppVersionInfo.CurrentVersion}）", null, (_, _) => Dispatcher.Invoke(OpenAbout));
         menu.Items.Add("↺ 重置到桌面右下角", null, (_, _) => Dispatcher.Invoke(() =>
         {
             Show();
@@ -575,6 +578,11 @@ public partial class MainWindow : Window
         {
             _settingsWindow.Close();
             _settingsWindow = null;
+        }
+        if (_aboutWindow != null)
+        {
+            _aboutWindow.Close();
+            _aboutWindow = null;
         }
         if (_trayIcon != null)
         {
@@ -1993,7 +2001,22 @@ public partial class MainWindow : Window
         _configService.Save(_config);
     }
 
+    private void OpenAbout()
+    {
+        if (_aboutWindow != null && _aboutWindow.IsVisible)
+        {
+            _aboutWindow.Activate();
+            return;
+        }
+
+        _aboutWindow = new AboutWindow(_activeForm);
+        _aboutWindow.Closed += (_, _) => _aboutWindow = null;
+        _aboutWindow.Show();
+        _aboutWindow.Activate();
+    }
+
     private void MenuOpenSettings_Click(object sender, RoutedEventArgs e) => OpenSettings();
+    private void MenuAbout_Click(object sender, RoutedEventArgs e) => OpenAbout();
     private void MenuResetPos_Click(object sender, RoutedEventArgs e) => ResetToBottomRight();
     private void MenuExit_Click(object sender, RoutedEventArgs e) => Close();
 

@@ -49,6 +49,7 @@
             <MenuItem x:Name="MenuTopmost" Header="📌 始终置顶" IsCheckable="True" IsChecked="True" Click="MenuTopmost_Click"/>
             <MenuItem x:Name="MenuAutoStart" Header="🚀 开机自启" IsCheckable="True" IsChecked="False" Click="MenuAutoStart_Click"/>
             <MenuItem Header="⚙ 设置（API / 18:00下班 / AI台词）" Click="MenuOpenSettings_Click"/>
+            <MenuItem x:Name="MenuAbout" Header="ℹ 版本信息 &amp; 更新日志" Click="MenuAbout_Click"/>
             <MenuItem Header="↺ 重置到桌面右下角" Click="MenuResetPos_Click"/>
             <Separator/>
             <MenuItem Header="✕ 退出桌宠" Click="MenuExit_Click"/>

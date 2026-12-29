@@ -24,6 +24,7 @@ public partial class SettingsWindow : Window
         _onSaved = onSaved;
 
         LoadIntoUi(current);
+        TxtSettingsVersion.Text = AppVersionInfo.CurrentVersion;
         _isInitializing = false;
         UpdateProviderVisibility();
     }
@@ -324,6 +325,18 @@ public partial class SettingsWindow : Window
         }
         _onSaved(updated);
         Close();
+    }
+
+    private void BtnOpenChangelog_Click(object sender, RoutedEventArgs e)
+    {
+        PetForm form = SelectedFormTag switch
+        {
+            "peek" => PetForm.DeskPeek,
+            "youen" => PetForm.Youen,
+            _ => PetForm.FullBody
+        };
+        var about = new AboutWindow(form) { Owner = this };
+        about.ShowDialog();
     }
 
     private void BtnCancel_Click(object sender, RoutedEventArgs e) => Close();

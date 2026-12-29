@@ -1,34 +1,39 @@
 @echo off
-chcp 65001 >nul
-set "APP_DIR=%~dp0bin\Release\net7.0-windows"
+setlocal
+set "ROOT=%~dp0"
+set "APP_DIR=%ROOT%bin\Release\net7.0-windows"
 set "APP_EXE=%APP_DIR%\GeminiCatPet.exe"
-set "STAGE_DIR=%~dp0bin\_staged_update"
+set "STAGE_DIR=%ROOT%bin\_staged_update"
 
-:: 1. 若有旧进程正在运行，先温和关闭以便原地更新或避免重复弹窗
-tasklist /FI "IMAGENAME eq GeminiCatPet.exe" 2>nul | find /I "GeminiCatPet.exe" >nul
-if "%ERRORLEVEL%"=="0" (
-    taskkill /IM GeminiCatPet.exe /T >nul 2>&1
-    timeout /t 1 /nobreak >nul
-    taskkill /F /IM GeminiCatPet.exe /T >nul 2>&1
-)
+REM 1. Close running GeminiCatPet.exe cleanly before in-place update
+taskkill /IM GeminiCatPet.exe /T >nul 2>&1
+ping -n 2 127.0.0.1 >nul
+taskkill /F /IM GeminiCatPet.exe /T >nul 2>&1
+ping -n 2 127.0.0.1 >nul
 
-:: 2. 若存在待替换更新包，原地覆盖到唯一主目录（保留用户 config.json），并删掉临时更新目录
+REM 2. Apply staged update in-place (preserve user config.json) and remove staging dir
 if exist "%STAGE_DIR%\GeminiCatPet.exe" (
     if not exist "%APP_DIR%" mkdir "%APP_DIR%"
-    robocopy "%STAGE_DIR%" "%APP_DIR%" /E /XF config.json /NFL /NDL /NJH /NJS /NC /NS >nul
+    robocopy "%STAGE_DIR%" "%APP_DIR%" /E /XF config.json /R:3 /W:1 /NFL /NDL /NJH /NJS /NC /NS >nul
     rmdir /S /Q "%STAGE_DIR%" >nul 2>&1
 )
 
-:: 3. 自动清理历史遗留的 Release-v* 旧版本目录，释放磁盘空间
-for /d %%D in ("%~dp0bin\Release-v*") do (
+REM 3. Clean up any legacy Release-v* folders to save disk space
+for /d %%D in ("%ROOT%bin\Release-v*") do (
     rmdir /S /Q "%%~fD" >nul 2>&1
 )
 
-:: 4. 若主程序不存在则自动编译到唯一主目录
+REM 4. Build if main exe is missing
 if not exist "%APP_EXE%" (
-    echo 正在编译 Gemini 猫娘桌宠...
-    dotnet build "%~dp0GeminiCatPet.csproj" -c Release
+    echo Building GeminiCatPet...
+    dotnet build "%ROOT%GeminiCatPet.csproj" -c Release
+    if errorlevel 1 (
+        echo Build failed! Press any key to exit...
+        pause
+        exit /b 1
+    )
 )
 
-start "" "%APP_EXE%"
+REM 5. Launch the single permanent GeminiCatPet.exe
+start "" /D "%APP_DIR%" "%APP_EXE%"
 exit /b 0
