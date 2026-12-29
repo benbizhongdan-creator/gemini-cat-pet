@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -16,16 +17,28 @@ public partial class EverythingSearchWindow : Window
 {
     private readonly EverythingService _everything;
     private readonly Func<PetForm> _getActiveForm;
+    private readonly Action<double, double>? _onSizeSaved;
     private readonly DispatcherTimer _debounceTimer;
     private CancellationTokenSource? _searchCts;
     private bool _isInitializing = true;
     private bool _forceClosing = false;
+    private bool _isCustomMaximized = false;
+    private Rect _restoreBounds;
 
-    public EverythingSearchWindow(EverythingService everything, Func<PetForm> getActiveForm)
+    public EverythingSearchWindow(
+        EverythingService everything,
+        Func<PetForm> getActiveForm,
+        double initialWidth = 780,
+        double initialHeight = 560,
+        Action<double, double>? onSizeSaved = null)
     {
         InitializeComponent();
         _everything = everything;
         _getActiveForm = getActiveForm;
+        _onSizeSaved = onSizeSaved;
+
+        Width = Math.Clamp(initialWidth, MinWidth, SystemParameters.WorkArea.Width - 24);
+        Height = Math.Clamp(initialHeight, MinHeight, SystemParameters.WorkArea.Height - 24);
 
         _debounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
         _debounceTimer.Tick += async (_, _) =>
@@ -281,7 +294,59 @@ public partial class EverythingSearchWindow : Window
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.LeftButton == MouseButtonState.Pressed) DragMove();
+        if (e.ClickCount == 2)
+        {
+            ToggleMaximizeRestore();
+            return;
+        }
+        if (e.LeftButton == MouseButtonState.Pressed)
+        {
+            if (_isCustomMaximized)
+            {
+                ToggleMaximizeRestore();
+            }
+            DragMove();
+        }
+    }
+
+    private void ToggleMaximizeRestore()
+    {
+        var wa = SystemParameters.WorkArea;
+        if (!_isCustomMaximized)
+        {
+            _restoreBounds = new Rect(Left, Top, Width, Height);
+            _isCustomMaximized = true;
+            Left = wa.Left + 8;
+            Top = wa.Top + 8;
+            Width = Math.Max(MinWidth, wa.Width - 16);
+            Height = Math.Max(MinHeight, wa.Height - 16);
+            BtnMaxRestore.Content = "❐";
+        }
+        else
+        {
+            _isCustomMaximized = false;
+            Left = _restoreBounds.Left;
+            Top = _restoreBounds.Top;
+            Width = Math.Max(MinWidth, _restoreBounds.Width);
+            Height = Math.Max(MinHeight, _restoreBounds.Height);
+            BtnMaxRestore.Content = "□";
+        }
+    }
+
+    private void BtnMaxRestore_Click(object sender, RoutedEventArgs e) => ToggleMaximizeRestore();
+
+    private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_isCustomMaximized) return;
+        var wa = SystemParameters.WorkArea;
+        Width = Math.Clamp(Width + e.HorizontalChange, MinWidth, wa.Width - 16);
+        Height = Math.Clamp(Height + e.VerticalChange, MinHeight, wa.Height - 16);
+    }
+
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (_isInitializing || _isCustomMaximized || !IsLoaded) return;
+        _onSizeSaved?.Invoke(Math.Round(Width), Math.Round(Height));
     }
 
     private void TxtQuery_TextChanged(object sender, TextChangedEventArgs e)

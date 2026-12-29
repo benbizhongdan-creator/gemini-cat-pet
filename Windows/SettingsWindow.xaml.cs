@@ -165,6 +165,8 @@ public partial class SettingsWindow : Window
         {
             WindowLeft = _source.WindowLeft,
             WindowTop = _source.WindowTop,
+            SearchWindowWidth = _source.SearchWindowWidth,
+            SearchWindowHeight = _source.SearchWindowHeight,
             SessionAiTokensUsed = _source.SessionAiTokensUsed,
 
             CurrentForm = SelectedFormTag,

@@ -619,14 +619,24 @@ public partial class MainWindow : Window
         }
     }
 
+    private bool _hasValidHudToken = false;
+
     private void ApplyTokenResultToHud(TokenQuotaResult res)
     {
         if (!res.Success)
         {
-            TxtHudToken.Text = "查询异常";
-            TxtHudToken.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 113, 133));
+            TxtHudToken.ToolTip = $"Token 查询失败：{res.SecondaryDetailText}（点击打开详情卡重试）";
+            // Keep previous good reading on transient background blip; show error only if never succeeded
+            if (!_hasValidHudToken)
+            {
+                TxtHudToken.Text = "查询异常";
+                TxtHudToken.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 113, 133));
+            }
             return;
         }
+
+        _hasValidHudToken = true;
+        TxtHudToken.ToolTip = $"{res.ProviderDisplayName}\n{res.SecondaryDetailText}\n更新时间：{res.UpdatedAt:HH:mm:ss}";
 
         // Dynamic color coding when remaining percentage is known!
         if (res.RemainingRatio.HasValue)
@@ -1859,7 +1869,17 @@ public partial class MainWindow : Window
 
         if (_searchWindow == null)
         {
-            _searchWindow = new EverythingSearchWindow(_everythingService, () => _activeForm);
+            _searchWindow = new EverythingSearchWindow(
+                _everythingService,
+                () => _activeForm,
+                _config.SearchWindowWidth,
+                _config.SearchWindowHeight,
+                (w, h) =>
+                {
+                    _config.SearchWindowWidth = w;
+                    _config.SearchWindowHeight = h;
+                    _configService.Save(_config);
+                });
         }
 
         _searchWindow.SetTopmost(_config.AlwaysOnTop);

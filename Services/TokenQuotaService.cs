@@ -4,10 +4,12 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using GeminiCatPet.Models;
@@ -17,6 +19,9 @@ namespace GeminiCatPet.Services;
 public class TokenQuotaService
 {
     private readonly HttpClient _http;
+    private readonly SemaphoreSlim _agyLock = new(1, 1);
+    private TokenQuotaResult? _lastGoodAgyResult;
+    private DateTime _lastGoodAgyTime = DateTime.MinValue;
 
     public TokenQuotaService()
     {
@@ -82,13 +87,51 @@ public class TokenQuotaService
 
     private async Task<TokenQuotaResult> QueryAntigravityCliAsync()
     {
+        await _agyLock.WaitAsync();
+        try
+        {
+            // Short 8s deduplication cache so startup HUD + StatusCard don't launch duplicate 334MB agy.exe processes
+            if (_lastGoodAgyResult != null && (DateTime.Now - _lastGoodAgyTime).TotalSeconds < 8)
+            {
+                return _lastGoodAgyResult;
+            }
+
+            var first = await RunSingleAgyUsageAsync();
+            if (first.Success)
+            {
+                _lastGoodAgyResult = first;
+                _lastGoodAgyTime = DateTime.Now;
+                return first;
+            }
+
+            // One quick retry for transient proxy/cold-start hiccups
+            await Task.Delay(1200);
+            var second = await RunSingleAgyUsageAsync();
+            if (second.Success)
+            {
+                _lastGoodAgyResult = second;
+                _lastGoodAgyTime = DateTime.Now;
+                return second;
+            }
+            return second;
+        }
+        finally
+        {
+            _agyLock.Release();
+        }
+    }
+
+    private static async Task<TokenQuotaResult> RunSingleAgyUsageAsync()
+    {
         string? agyExe = ResolveAgyExecutable();
+        Process? proc = null;
         try
         {
             var psi = new ProcessStartInfo
             {
                 FileName = agyExe ?? "agy",
                 Arguments = "usage --json",
+                RedirectStandardInput = true,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 StandardOutputEncoding = Encoding.UTF8,
@@ -97,13 +140,19 @@ public class TokenQuotaService
                 CreateNoWindow = true
             };
 
-            using var proc = Process.Start(psi);
+            // Forward Windows System Proxy (e.g. Clash / v2rayN) into agy.exe if HTTP_PROXY/HTTPS_PROXY aren't already set
+            TryForwardSystemProxyEnv(psi);
+
+            proc = Process.Start(psi);
             if (proc == null)
             {
                 return ErrorResult("Google Antigravity", "无法启动 agy.exe，请确认已安装官方 agy CLI");
             }
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+            // Close stdin immediately so CLI never hangs waiting for interactive prompt
+            try { proc.StandardInput.Close(); } catch { /* ignore */ }
+
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(25));
             Task<string> outTask = proc.StandardOutput.ReadToEndAsync(cts.Token);
             Task<string> errTask = proc.StandardError.ReadToEndAsync(cts.Token);
             await proc.WaitForExitAsync(cts.Token);
@@ -113,10 +162,10 @@ public class TokenQuotaService
 
             if (proc.ExitCode != 0 || string.IsNullOrWhiteSpace(stdout))
             {
-                string hint = !string.IsNullOrWhiteSpace(stderr)
-                    ? Truncate(stderr, 90)
-                    : "请先在 PowerShell 运行 agy 登录 Google 账号";
-                return ErrorResult("Google Antigravity", $"agy 返回异常：{hint}");
+                string detail = !string.IsNullOrWhiteSpace(stderr)
+                    ? stderr
+                    : (!string.IsNullOrWhiteSpace(stdout) ? stdout : "无输出（可能需要重新运行 agy 登录 Google 账号）");
+                return ErrorResult("Google Antigravity", $"agy 退出码 {proc.ExitCode}：{Truncate(detail, 140)}");
             }
 
             // Locate JSON object in stdout (skip any non-JSON prefix lines if present)
@@ -124,14 +173,15 @@ public class TokenQuotaService
             int jEnd = stdout.LastIndexOf('}');
             if (jStart < 0 || jEnd <= jStart)
             {
-                return ErrorResult("Google Antigravity", "agy 输出中未找到 JSON 数据");
+                return ErrorResult("Google Antigravity", $"agy 输出中未找到 JSON：{Truncate(stdout, 100)}");
             }
 
             return ParseAntigravityUsageJson(stdout[jStart..(jEnd + 1)]);
         }
         catch (OperationCanceledException)
         {
-            return ErrorResult("Google Antigravity", "调用 agy usage 超时（12秒），请检查网络或代理");
+            try { if (proc != null && !proc.HasExited) proc.Kill(entireProcessTree: true); } catch { /* ignore */ }
+            return ErrorResult("Google Antigravity", "调用 agy usage 超时（25秒），请检查代理或网络是否通畅");
         }
         catch (System.ComponentModel.Win32Exception)
         {
@@ -140,6 +190,37 @@ public class TokenQuotaService
         catch (Exception ex)
         {
             return ErrorResult("Google Antigravity", $"查询失败：{ex.Message}");
+        }
+        finally
+        {
+            proc?.Dispose();
+        }
+    }
+
+    private static void TryForwardSystemProxyEnv(ProcessStartInfo psi)
+    {
+        try
+        {
+            bool hasHttps = !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("HTTPS_PROXY"))
+                || !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("https_proxy"));
+            if (hasHttps) return;
+
+            var sysProxy = WebRequest.GetSystemWebProxy();
+            var probe = new Uri("https://antigravity.google");
+            if (sysProxy != null && !sysProxy.IsBypassed(probe))
+            {
+                Uri? proxyUri = sysProxy.GetProxy(probe);
+                if (proxyUri != null && !string.Equals(proxyUri.Host, probe.Host, StringComparison.OrdinalIgnoreCase))
+                {
+                    string proxyStr = proxyUri.AbsoluteUri.TrimEnd('/');
+                    psi.Environment["HTTPS_PROXY"] = proxyStr;
+                    psi.Environment["HTTP_PROXY"] = proxyStr;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore proxy lookup issues
         }
     }
 
@@ -152,18 +233,28 @@ public class TokenQuotaService
             !string.Equals(stEl.GetString(), "SUCCESS", StringComparison.OrdinalIgnoreCase))
         {
             string err = root.TryGetProperty("error", out var eEl) ? (eEl.ToString() ?? "未知错误") : "状态非 SUCCESS";
-            return ErrorResult("Google Antigravity", err);
+            if (root.TryGetProperty("response", out var respErr) && !string.IsNullOrWhiteSpace(respErr.GetString()))
+            {
+                err = respErr.GetString()!;
+            }
+            return ErrorResult("Google Antigravity", Truncate(err, 140));
         }
 
         double? gem5h = null, gemWeekly = null, tp5h = null, tpWeekly = null;
         string? gem5hReset = null, gemWeeklyReset = null, tp5hReset = null, tpWeeklyReset = null;
 
-        if (root.TryGetProperty("command", out var cmd) &&
-            cmd.TryGetProperty("data", out var data) &&
-            data.TryGetProperty("groups", out var groups) &&
-            groups.ValueKind == JsonValueKind.Array)
+        // 1. Primary structured parse: command.data.groups (or top-level groups)
+        JsonElement groupsEl = default;
+        bool hasGroups =
+            (root.TryGetProperty("command", out var cmd) &&
+             cmd.TryGetProperty("data", out var data) &&
+             data.TryGetProperty("groups", out groupsEl) &&
+             groupsEl.ValueKind == JsonValueKind.Array)
+            || (root.TryGetProperty("groups", out groupsEl) && groupsEl.ValueKind == JsonValueKind.Array);
+
+        if (hasGroups)
         {
-            foreach (var grp in groups.EnumerateArray())
+            foreach (var grp in groupsEl.EnumerateArray())
             {
                 string gName = grp.TryGetProperty("name", out var gn) ? (gn.GetString() ?? "") : "";
                 bool isGemini = gName.Contains("Gemini", StringComparison.OrdinalIgnoreCase);
@@ -175,12 +266,31 @@ public class TokenQuotaService
                 {
                     string id = b.TryGetProperty("id", out var idEl) ? (idEl.GetString() ?? "") : "";
                     string win = b.TryGetProperty("window", out var wEl) ? (wEl.GetString() ?? "") : "";
-                    double? frac = TryGetDouble(b, "remaining_fraction");
-                    string? resetIso = b.TryGetProperty("reset_time", out var rEl) ? rEl.GetString() : null;
-                    if (!frac.HasValue) continue;
+                    string bName = b.TryGetProperty("name", out var bnEl) ? (bnEl.GetString() ?? "") : "";
+                    double? frac = TryGetDouble(b, "remaining_fraction") ?? TryGetDouble(b, "remainingFraction");
+                    string? resetIso = b.TryGetProperty("reset_time", out var rEl)
+                        ? rEl.GetString()
+                        : (b.TryGetProperty("resetTime", out var r2El) ? r2El.GetString() : null);
 
-                    bool is5h = win.Equals("5h", StringComparison.OrdinalIgnoreCase) || id.Contains("5h", StringComparison.OrdinalIgnoreCase);
-                    bool isWeekly = win.Equals("weekly", StringComparison.OrdinalIgnoreCase) || id.Contains("weekly", StringComparison.OrdinalIgnoreCase);
+                    // Proto3 JSON omits 0.0 float values! If a valid bucket omits remaining_fraction, it means 0% remaining.
+                    if (!frac.HasValue)
+                    {
+                        if (!string.IsNullOrWhiteSpace(id) || !string.IsNullOrWhiteSpace(win) || !string.IsNullOrWhiteSpace(resetIso))
+                        {
+                            frac = 0.0;
+                        }
+                        else
+                        {
+                            continue;
+                        }
+                    }
+
+                    bool is5h = win.Equals("5h", StringComparison.OrdinalIgnoreCase)
+                        || id.Contains("5h", StringComparison.OrdinalIgnoreCase)
+                        || bName.Contains("Five Hour", StringComparison.OrdinalIgnoreCase);
+                    bool isWeekly = win.Equals("weekly", StringComparison.OrdinalIgnoreCase)
+                        || id.Contains("weekly", StringComparison.OrdinalIgnoreCase)
+                        || bName.Contains("Weekly", StringComparison.OrdinalIgnoreCase);
 
                     if (isGemini || id.StartsWith("gemini", StringComparison.OrdinalIgnoreCase))
                     {
@@ -192,6 +302,37 @@ public class TokenQuotaService
                         if (is5h) { tp5h = frac; tp5hReset = resetIso; }
                         else if (isWeekly) { tpWeekly = frac; tpWeeklyReset = resetIso; }
                     }
+                }
+            }
+        }
+
+        // 2. Fallback parse from top-level TSV "response" string (future-proof if JSON schema changes!)
+        if (!gem5h.HasValue && !gemWeekly.HasValue &&
+            root.TryGetProperty("response", out var respEl) &&
+            respEl.ValueKind == JsonValueKind.String)
+        {
+            string respText = respEl.GetString() ?? string.Empty;
+            foreach (string rawLine in respText.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var pctMatch = Regex.Match(rawLine, @"(\d{1,3})\s*%");
+                if (!pctMatch.Success || !double.TryParse(pctMatch.Groups[1].Value, out double pct)) continue;
+                double frac = Math.Clamp(pct / 100.0, 0, 1);
+                var isoMatch = Regex.Match(rawLine, @"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z");
+                string? iso = isoMatch.Success ? isoMatch.Value : null;
+
+                bool isGem = rawLine.Contains("Gemini", StringComparison.OrdinalIgnoreCase);
+                bool is5h = rawLine.Contains("Five Hour", StringComparison.OrdinalIgnoreCase) || rawLine.Contains("5h", StringComparison.OrdinalIgnoreCase);
+                bool isW = rawLine.Contains("Weekly", StringComparison.OrdinalIgnoreCase);
+
+                if (isGem)
+                {
+                    if (is5h) { gem5h ??= frac; gem5hReset ??= iso; }
+                    else if (isW) { gemWeekly ??= frac; gemWeeklyReset ??= iso; }
+                }
+                else
+                {
+                    if (is5h) { tp5h ??= frac; tp5hReset ??= iso; }
+                    else if (isW) { tpWeekly ??= frac; tpWeeklyReset ??= iso; }
                 }
             }
         }

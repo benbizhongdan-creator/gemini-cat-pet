@@ -73,6 +73,8 @@ public class PetConfig
     public bool ShowBottomHud { get; set; } = true;
     public bool EnableAutoStart { get; set; } = false;
     public bool EnableEverythingHotkey { get; set; } = true;
+    public double SearchWindowWidth { get; set; } = 780;
+    public double SearchWindowHeight { get; set; } = 560;
     public double WindowLeft { get; set; } = -1;
     public double WindowTop { get; set; } = -1;
     public bool EnableIdleBreathing { get; set; } = true;
