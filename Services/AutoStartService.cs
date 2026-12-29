@@ -1,5 +1,6 @@
 using System;
 using System.Diagnostics;
+using System.IO;
 using Microsoft.Win32;
 
 namespace GeminiCatPet.Services;
@@ -19,18 +20,58 @@ public static class AutoStartService
         return Process.GetCurrentProcess().MainModule?.FileName ?? string.Empty;
     }
 
-    public static bool IsEnabled()
+    public static string GetRegisteredPath()
     {
         try
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath, writable: false);
             var val = key?.GetValue(AppValueName) as string;
-            return !string.IsNullOrWhiteSpace(val);
+            if (string.IsNullOrWhiteSpace(val)) return string.Empty;
+            return val.Trim().Trim('"');
         }
         catch
         {
+            return string.Empty;
+        }
+    }
+
+    public static bool IsEnabled()
+    {
+        return !string.IsNullOrWhiteSpace(GetRegisteredPath());
+    }
+
+    private static bool IsTemporaryPath(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return true;
+        string lower = path.ToLowerInvariant();
+        if (lower.Contains("\\smoke-") || lower.Contains("/smoke-")) return true;
+        string tempDir = Path.GetTempPath().ToLowerInvariant();
+        return !string.IsNullOrWhiteSpace(tempDir) && lower.StartsWith(tempDir, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// If Windows auto-start is enabled in the registry but still points to an older version's exe path,
+    /// automatically updates it to the currently running latest exe path.
+    /// </summary>
+    public static bool SyncCurrentPathIfEnabled()
+    {
+        string registered = GetRegisteredPath();
+        if (string.IsNullOrWhiteSpace(registered))
+        {
             return false;
         }
+
+        string currentExe = GetExecutablePath();
+        if (IsTemporaryPath(currentExe))
+        {
+            return true;
+        }
+
+        if (!string.Equals(registered, currentExe, StringComparison.OrdinalIgnoreCase))
+        {
+            SetEnabled(true);
+        }
+        return true;
     }
 
     public static (bool ok, string message) SetEnabled(bool enabled)
@@ -52,7 +93,7 @@ public static class AutoStartService
                     return (false, "无法定位程序可执行文件路径");
                 }
                 key.SetValue(AppValueName, $"\"{exePath}\"");
-                return (true, "已开启开机自启");
+                return (true, "已开启开机自启（指向当前最新版本）");
             }
             else
             {

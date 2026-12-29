@@ -11,14 +11,16 @@ public partial class SettingsWindow : Window
 {
     private readonly PetConfig _source;
     private readonly TokenQuotaService _tokenService;
+    private readonly QuoteService _quoteService;
     private readonly Action<PetConfig> _onSaved;
     private bool _isInitializing = true;
 
-    public SettingsWindow(PetConfig current, TokenQuotaService tokenService, Action<PetConfig> onSaved)
+    public SettingsWindow(PetConfig current, TokenQuotaService tokenService, QuoteService quoteService, Action<PetConfig> onSaved)
     {
         InitializeComponent();
         _source = current;
         _tokenService = tokenService;
+        _quoteService = quoteService;
         _onSaved = onSaved;
 
         LoadIntoUi(current);
@@ -37,7 +39,12 @@ public partial class SettingsWindow : Window
         SliderScale.Value = Math.Clamp(c.PetScale, 0.6, 1.6);
         TxtScaleValue.Text = $"{Math.Round(SliderScale.Value * 100)}%";
         ChkShowBottomHud.IsChecked = c.ShowBottomHud;
-        ChkAutoStart.IsChecked = AutoStartService.IsEnabled() || c.EnableAutoStart;
+        bool autoOn = AutoStartService.IsEnabled();
+        ChkAutoStart.IsChecked = autoOn;
+        string regPath = AutoStartService.GetRegisteredPath();
+        TxtAutoStartPath.Text = autoOn
+            ? $"当前自启指向：{System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(regPath) ?? "")}\\{System.IO.Path.GetFileName(regPath)}"
+            : "当前未开启开机自启";
         ChkTopmost.IsChecked = c.AlwaysOnTop;
         ChkBreathing.IsChecked = c.EnableIdleBreathing;
         ChkAutoBlink.IsChecked = c.EnableAutoBlink;
@@ -143,7 +150,7 @@ public partial class SettingsWindow : Window
     {
         long total = long.TryParse(TxtLocalTotal.Text.Trim(), out long t) && t > 0 ? t : 1_000_000;
         long remain = long.TryParse(TxtLocalRemain.Text.Trim(), out long r) && r >= 0 ? r : 786_420;
-        int maxTok = int.TryParse(TxtAiMaxTokens.Text.Trim(), out int mt) ? Math.Clamp(mt, 24, 120) : 48;
+        int maxTok = int.TryParse(TxtAiMaxTokens.Text.Trim(), out int mt) ? Math.Clamp(mt, 32, 256) : 96;
         int rageTh = int.TryParse(TxtRageThreshold.Text.Trim(), out int rt) ? Math.Clamp(rt, 3, 20) : 6;
         int idleSec = int.TryParse(TxtIdleInterval.Text.Trim(), out int isec) ? Math.Clamp(isec, 15, 600) : 50;
 
@@ -218,32 +225,71 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private async void BtnTestAi_Click(object sender, RoutedEventArgs e)
+    {
+        BtnTestAi.IsEnabled = false;
+        TxtAiTestStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(196, 181, 253));
+        TxtAiTestStatus.Text = "正在测试联网生成 AI 台词...";
+        try
+        {
+            var cfg = BuildConfigFromUi();
+            var cd = WorkCountdownService.Compute(cfg);
+            var res = await _quoteService.TestAiQuoteAsync(cfg, cd);
+            if (res.Success)
+            {
+                if (res.TokensUsed > 0)
+                {
+                    _source.SessionAiTokensUsed += res.TokensUsed;
+                    TxtAiUsageStat.Text = $"累计 AI 动态台词已消耗：{_source.SessionAiTokensUsed:N0} Tokens";
+                }
+                TxtAiTestStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 239, 172));
+                TxtAiTestStatus.Text = $"✔ {res.Message}";
+            }
+            else
+            {
+                TxtAiTestStatus.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 113, 133));
+                TxtAiTestStatus.Text = $"✖ {res.Message}";
+            }
+        }
+        finally
+        {
+            BtnTestAi.IsEnabled = true;
+        }
+    }
+
     private void PresetDeepSeek_Click(object sender, RoutedEventArgs e)
     {
         TxtAiUrl.Text = "https://api.deepseek.com/v1/chat/completions";
         TxtAiModel.Text = "deepseek-chat";
-        TxtAiMaxTokens.Text = "48";
+        TxtAiMaxTokens.Text = "64";
     }
 
     private void PresetGemini_Click(object sender, RoutedEventArgs e)
     {
-        TxtAiUrl.Text = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+        TxtAiUrl.Text = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
         TxtAiModel.Text = "gemini-2.5-flash-lite";
-        TxtAiMaxTokens.Text = "48";
+        TxtAiMaxTokens.Text = "96";
+    }
+
+    private void PresetVertexExpress_Click(object sender, RoutedEventArgs e)
+    {
+        TxtAiUrl.Text = "https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent";
+        TxtAiModel.Text = "gemini-2.5-flash-lite";
+        TxtAiMaxTokens.Text = "96";
     }
 
     private void PresetOpenRouter_Click(object sender, RoutedEventArgs e)
     {
         TxtAiUrl.Text = "https://openrouter.ai/api/v1/chat/completions";
         TxtAiModel.Text = "google/gemini-2.5-flash-lite";
-        TxtAiMaxTokens.Text = "48";
+        TxtAiMaxTokens.Text = "64";
     }
 
     private void PresetSiliconFlow_Click(object sender, RoutedEventArgs e)
     {
         TxtAiUrl.Text = "https://api.siliconflow.cn/v1/chat/completions";
         TxtAiModel.Text = "Qwen/Qwen2.5-7B-Instruct";
-        TxtAiMaxTokens.Text = "48";
+        TxtAiMaxTokens.Text = "64";
     }
 
     private void BtnSave_Click(object sender, RoutedEventArgs e)

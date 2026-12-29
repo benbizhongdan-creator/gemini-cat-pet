@@ -109,8 +109,72 @@ public class QuoteService
     {
         _http = new HttpClient
         {
-            Timeout = TimeSpan.FromSeconds(10)
+            Timeout = TimeSpan.FromSeconds(15)
         };
+    }
+
+    public sealed class AiQuoteTestResult
+    {
+        public bool Success { get; init; }
+        public PetQuote? Quote { get; init; }
+        public long TokensUsed { get; init; }
+        public string ChannelName { get; init; } = string.Empty;
+        public string Message { get; init; } = string.Empty;
+    }
+
+    public void PrefetchNow(PetConfig config, WorkCountdownInfo countdown, Action<long>? onAiTokensConsumed = null)
+    {
+        if (config.EnableAiQuotes)
+        {
+            TriggerBackgroundPrefetchIfNeeded(config, countdown, onAiTokensConsumed);
+        }
+    }
+
+    public async Task<AiQuoteTestResult> TestAiQuoteAsync(PetConfig config, WorkCountdownInfo countdown)
+    {
+        string apiKey = !string.IsNullOrWhiteSpace(config.AiApiKey) ? config.AiApiKey.Trim() : config.TokenApiKey.Trim();
+        if (string.IsNullOrWhiteSpace(apiKey))
+        {
+            return new AiQuoteTestResult
+            {
+                Success = false,
+                Message = "请先填写 API Key（支持 Google AIza / AQ.、DeepSeek、OpenRouter 等）"
+            };
+        }
+
+        try
+        {
+            var res = await FetchSingleLowTokenAiQuoteAsync(config, apiKey, countdown);
+            if (res.Success && res.Quote != null)
+            {
+                _aiBuffer.Enqueue(res.Quote);
+            }
+            return res;
+        }
+        catch (TaskCanceledException)
+        {
+            return new AiQuoteTestResult
+            {
+                Success = false,
+                Message = "请求超时（15 秒）。如使用 Google / OpenRouter 接口，请检查系统代理是否已开启"
+            };
+        }
+        catch (HttpRequestException ex)
+        {
+            return new AiQuoteTestResult
+            {
+                Success = false,
+                Message = $"网络连接失败：{ex.Message}（访问 Google 接口请确认系统代理已开启）"
+            };
+        }
+        catch (Exception ex)
+        {
+            return new AiQuoteTestResult
+            {
+                Success = false,
+                Message = $"请求异常：{ex.Message}"
+            };
+        }
     }
 
     public PetQuote GetNextQuote(PetConfig config, WorkCountdownInfo countdown, Action<long>? onAiTokensConsumed = null)
@@ -253,7 +317,10 @@ public class QuoteService
     {
         if (_aiBuffer.Count >= 2) return;
         string apiKey = !string.IsNullOrWhiteSpace(config.AiApiKey) ? config.AiApiKey.Trim() : config.TokenApiKey.Trim();
-        if (string.IsNullOrWhiteSpace(apiKey) || string.IsNullOrWhiteSpace(config.AiApiUrl))
+        if (string.IsNullOrWhiteSpace(apiKey))
+            return;
+
+        if (!ShouldUseNativeGoogleGemini(config.AiApiUrl, apiKey) && string.IsNullOrWhiteSpace(config.AiApiUrl))
             return;
 
         if (Interlocked.CompareExchange(ref _isFetchingAi, 1, 0) != 0)
@@ -263,14 +330,14 @@ public class QuoteService
         {
             try
             {
-                var (quote, usedTokens) = await FetchSingleLowTokenAiQuoteAsync(config, apiKey, countdown);
-                if (quote != null)
+                var res = await FetchSingleLowTokenAiQuoteAsync(config, apiKey, countdown);
+                if (res.Success && res.Quote != null)
                 {
-                    _aiBuffer.Enqueue(quote);
+                    _aiBuffer.Enqueue(res.Quote);
                 }
-                if (usedTokens > 0)
+                if (res.TokensUsed > 0)
                 {
-                    onAiTokensConsumed?.Invoke(usedTokens);
+                    onAiTokensConsumed?.Invoke(res.TokensUsed);
                 }
             }
             catch
@@ -284,7 +351,26 @@ public class QuoteService
         });
     }
 
-    private async Task<(PetQuote? quote, long tokensUsed)> FetchSingleLowTokenAiQuoteAsync(
+    private static bool ShouldUseNativeGoogleGemini(string? apiUrl, string apiKey)
+    {
+        if (apiKey.StartsWith("AQ.", StringComparison.Ordinal)) return true;
+        string u = (apiUrl ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(u)) return apiKey.StartsWith("AIza", StringComparison.Ordinal);
+        return u.Contains("aiplatform.googleapis.com", StringComparison.OrdinalIgnoreCase)
+            || u.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase)
+            || u.Contains(":generateContent", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeGoogleModelId(string? rawModel)
+    {
+        string m = string.IsNullOrWhiteSpace(rawModel) ? "gemini-2.5-flash-lite" : rawModel.Trim();
+        if (m.StartsWith("models/", StringComparison.OrdinalIgnoreCase)) m = m["models/".Length..];
+        if (m.StartsWith("google/", StringComparison.OrdinalIgnoreCase)) m = m["google/".Length..];
+        if (m.Equals("deepseek-chat", StringComparison.OrdinalIgnoreCase)) m = "gemini-2.5-flash-lite";
+        return m;
+    }
+
+    private async Task<AiQuoteTestResult> FetchSingleLowTokenAiQuoteAsync(
         PetConfig config, string apiKey, WorkCountdownInfo countdown)
     {
         // Build ultra-compact enabled expression list to keep input tokens super low (~70 tokens!)
@@ -295,18 +381,181 @@ public class QuoteService
         if (config.EnableCatDailyPack) allowed.Add("happy(软萌猫娘)");
         if (allowed.Count == 0) allowed.Add("rohan(岸边露伴)");
 
-        // Pick one target style randomly so AI produces varied expressions
         string picked = allowed[_rng.Next(allowed.Count)];
-
         string sysPrompt =
             "你是紫发猫娘桌宠Gemini。严格只输出一行JSON:{\"e\":\"标签\",\"t\":\"22字以内中文台词\"}。无其他文字。";
         string userPrompt =
             $"状态:{countdown.ShortSummaryForAi}。用[{picked}]的梗和口吻说一句陪伴打工人摸鱼或吐槽下班的俏皮话。";
 
+        if (ShouldUseNativeGoogleGemini(config.AiApiUrl, apiKey))
+        {
+            return await FetchViaNativeGoogleGeminiAsync(config, apiKey, sysPrompt, userPrompt, picked);
+        }
+
+        return await FetchViaOpenAiCompatAsync(config, apiKey, sysPrompt, userPrompt, picked);
+    }
+
+    private async Task<AiQuoteTestResult> FetchViaNativeGoogleGeminiAsync(
+        PetConfig config, string apiKey, string sysPrompt, string userPrompt, string picked)
+    {
+        string model = NormalizeGoogleModelId(config.AiModel);
+        string rawUrl = (config.AiApiUrl ?? string.Empty).Trim();
+        bool preferVertex = apiKey.StartsWith("AQ.", StringComparison.Ordinal)
+            || rawUrl.Contains("aiplatform.googleapis.com", StringComparison.OrdinalIgnoreCase);
+
+        string vertexUrl = $"https://aiplatform.googleapis.com/v1/publishers/google/models/{model}:generateContent";
+        string studioUrl = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
+
+        var candidates = new List<(string url, string channel)>();
+        if (rawUrl.Contains(":generateContent", StringComparison.OrdinalIgnoreCase))
+        {
+            string expanded = rawUrl.Replace("{model}", model, StringComparison.OrdinalIgnoreCase);
+            string label = expanded.Contains("aiplatform.googleapis.com", StringComparison.OrdinalIgnoreCase)
+                ? "Vertex AI Express"
+                : "Google AI Studio";
+            candidates.Add((expanded, label));
+            if (preferVertex && !expanded.Contains("aiplatform.googleapis.com", StringComparison.OrdinalIgnoreCase))
+                candidates.Add((vertexUrl, "Vertex AI Express"));
+            else if (!expanded.Contains("generativelanguage.googleapis.com", StringComparison.OrdinalIgnoreCase))
+                candidates.Add((studioUrl, "Google AI Studio"));
+        }
+        else if (preferVertex)
+        {
+            candidates.Add((vertexUrl, "Vertex AI Express"));
+            candidates.Add((studioUrl, "Google AI Studio"));
+        }
+        else
+        {
+            candidates.Add((studioUrl, "Google AI Studio"));
+            candidates.Add((vertexUrl, "Vertex AI Express"));
+        }
+
+        var genConfig = new Dictionary<string, object>
+        {
+            ["temperature"] = 0.95,
+            ["maxOutputTokens"] = Math.Clamp(config.AiMaxTokens, 48, 256)
+        };
+        if (model.Contains("2.5", StringComparison.OrdinalIgnoreCase))
+        {
+            genConfig["thinkingConfig"] = new Dictionary<string, object> { ["thinkingBudget"] = 0 };
+        }
+
+        var payload = new Dictionary<string, object>
+        {
+            ["systemInstruction"] = new
+            {
+                parts = new[] { new { text = sysPrompt } }
+            },
+            ["contents"] = new[]
+            {
+                new
+                {
+                    role = "user",
+                    parts = new[] { new { text = userPrompt } }
+                }
+            },
+            ["generationConfig"] = genConfig
+        };
+        string jsonBody = JsonSerializer.Serialize(payload);
+
+        AiQuoteTestResult? firstError = null;
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            var (endpointUrl, channel) = candidates[i];
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpointUrl);
+            req.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
+            req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
+
+            using var resp = await _http.SendAsync(req);
+            string respStr = await resp.Content.ReadAsStringAsync();
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                int code = (int)resp.StatusCode;
+                string errMsg = $"[{channel}] {ExtractApiErrorSummary(code, respStr)}";
+                var errRes = new AiQuoteTestResult
+                {
+                    Success = false,
+                    ChannelName = channel,
+                    Message = errMsg
+                };
+                firstError ??= errRes;
+
+                // If auth/route mismatch (400/401/403/404) and another Google endpoint exists, try fallback!
+                if ((code == 400 || code == 401 || code == 403 || code == 404) && i + 1 < candidates.Count)
+                {
+                    continue;
+                }
+                return errRes;
+            }
+
+            using var doc = JsonDocument.Parse(respStr);
+            long tokens = 0;
+            if (doc.RootElement.TryGetProperty("usageMetadata", out var usage) &&
+                usage.TryGetProperty("totalTokenCount", out var tt) &&
+                tt.TryGetInt64(out long tVal))
+            {
+                tokens = tVal;
+            }
+
+            string? content = null;
+            if (doc.RootElement.TryGetProperty("candidates", out var cands) && cands.GetArrayLength() > 0)
+            {
+                var first = cands[0];
+                if (first.TryGetProperty("content", out var contentEl) &&
+                    contentEl.TryGetProperty("parts", out var parts))
+                {
+                    var sb = new StringBuilder();
+                    foreach (var part in parts.EnumerateArray())
+                    {
+                        if (part.TryGetProperty("thought", out var th) && th.ValueKind == JsonValueKind.True)
+                            continue;
+                        if (part.TryGetProperty("text", out var txt))
+                            sb.Append(txt.GetString());
+                    }
+                    content = sb.ToString();
+                }
+            }
+
+            var parsed = ParseGeneratedQuote(content, picked);
+            if (parsed == null)
+            {
+                return new AiQuoteTestResult
+                {
+                    Success = false,
+                    TokensUsed = tokens,
+                    ChannelName = channel,
+                    Message = $"[{channel}] 接口返回成功但内容为空（可适当调大单次最大输出 Token）"
+                };
+            }
+
+            return new AiQuoteTestResult
+            {
+                Success = true,
+                Quote = parsed,
+                TokensUsed = tokens,
+                ChannelName = channel,
+                Message = $"连接成功（{channel} · {model}，本次耗 {tokens} Tokens）：「{parsed.Text}」"
+            };
+        }
+
+        return firstError ?? new AiQuoteTestResult { Success = false, Message = "Google Gemini 接口调用失败" };
+    }
+
+    private async Task<AiQuoteTestResult> FetchViaOpenAiCompatAsync(
+        PetConfig config, string apiKey, string sysPrompt, string userPrompt, string picked)
+    {
+        string url = config.AiApiUrl.Trim();
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return new AiQuoteTestResult { Success = false, Message = "请先填写 Chat Completions 接口地址" };
+        }
+
+        string model = string.IsNullOrWhiteSpace(config.AiModel) ? "deepseek-chat" : config.AiModel.Trim();
         var payload = new
         {
-            model = string.IsNullOrWhiteSpace(config.AiModel) ? "deepseek-chat" : config.AiModel.Trim(),
-            max_tokens = Math.Clamp(config.AiMaxTokens, 24, 120),
+            model,
+            max_tokens = Math.Clamp(config.AiMaxTokens, 32, 256),
             temperature = 0.95,
             messages = new[]
             {
@@ -316,14 +565,22 @@ public class QuoteService
         };
 
         string jsonBody = JsonSerializer.Serialize(payload);
-        using var req = new HttpRequestMessage(HttpMethod.Post, config.AiApiUrl.Trim());
+        using var req = new HttpRequestMessage(HttpMethod.Post, url);
         req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         req.Content = new StringContent(jsonBody, Encoding.UTF8, "application/json");
 
         using var resp = await _http.SendAsync(req);
-        if (!resp.IsSuccessStatusCode) return (null, 0);
-
         string respStr = await resp.Content.ReadAsStringAsync();
+        if (!resp.IsSuccessStatusCode)
+        {
+            return new AiQuoteTestResult
+            {
+                Success = false,
+                ChannelName = "OpenAI 兼容接口",
+                Message = ExtractApiErrorSummary((int)resp.StatusCode, respStr)
+            };
+        }
+
         using var doc = JsonDocument.Parse(respStr);
         long tokens = 0;
         if (doc.RootElement.TryGetProperty("usage", out var usage) &&
@@ -339,43 +596,120 @@ public class QuoteService
             .GetProperty("content")
             .GetString();
 
-        if (string.IsNullOrWhiteSpace(content)) return (null, tokens);
+        var parsed = ParseGeneratedQuote(content, picked);
+        if (parsed == null)
+        {
+            return new AiQuoteTestResult
+            {
+                Success = false,
+                TokensUsed = tokens,
+                ChannelName = "OpenAI 兼容接口",
+                Message = "接口返回成功但内容为空，请检查模型名称或调大最大输出 Token"
+            };
+        }
 
-        // Extract JSON object even if model wrapped it in markdown fences
+        return new AiQuoteTestResult
+        {
+            Success = true,
+            Quote = parsed,
+            TokensUsed = tokens,
+            ChannelName = "OpenAI 兼容接口",
+            Message = $"连接成功（{model}，本次耗 {tokens} Tokens）：「{parsed.Text}」"
+        };
+    }
+
+    private static PetQuote? ParseGeneratedQuote(string? content, string picked)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return null;
+
         int start = content.IndexOf('{');
         int end = content.LastIndexOf('}');
         if (start >= 0 && end > start)
         {
-            string inner = content[start..(end + 1)];
-            using var qDoc = JsonDocument.Parse(inner);
-            string tag = qDoc.RootElement.TryGetProperty("e", out var eEl) ? (eEl.GetString() ?? "") : "";
-            string text = qDoc.RootElement.TryGetProperty("t", out var tEl) ? (tEl.GetString() ?? "") : "";
-            if (!string.IsNullOrWhiteSpace(text))
+            try
             {
-                var (expr, fx, cat) = MapTag(tag, picked);
-                return (new PetQuote
+                string inner = content[start..(end + 1)];
+                using var qDoc = JsonDocument.Parse(inner);
+                string tag = qDoc.RootElement.TryGetProperty("e", out var eEl) ? (eEl.GetString() ?? "") : "";
+                string text = qDoc.RootElement.TryGetProperty("t", out var tEl) ? (tEl.GetString() ?? "") : "";
+                if (!string.IsNullOrWhiteSpace(text))
                 {
-                    Text = text.Trim(),
-                    Expression = expr,
-                    Effect = fx,
-                    Category = cat,
-                    IsAiGenerated = true
-                }, tokens);
+                    var (expr, fx, cat) = MapTag(tag, picked);
+                    return new PetQuote
+                    {
+                        Text = text.Trim(),
+                        Expression = expr,
+                        Effect = fx,
+                        Category = cat,
+                        IsAiGenerated = true
+                    };
+                }
+            }
+            catch
+            {
+                // Fall through to plain-text fallback
             }
         }
 
-        // Plain-text graceful fallback
         string clean = content.Trim().Trim('"', '`', '\n', '\r');
+        if (string.IsNullOrWhiteSpace(clean)) return null;
         if (clean.Length > 45) clean = clean[..45];
         var (fallbackExpr, fallbackFx, fallbackCat) = MapTag(picked, picked);
-        return (new PetQuote
+        return new PetQuote
         {
             Text = clean,
             Expression = fallbackExpr,
             Effect = fallbackFx,
             Category = fallbackCat,
             IsAiGenerated = true
-        }, tokens);
+        };
+    }
+
+    private static string ExtractApiErrorSummary(int statusCode, string rawBody)
+    {
+        string detail = string.Empty;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(rawBody))
+            {
+                using var doc = JsonDocument.Parse(rawBody);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Array && root.GetArrayLength() > 0)
+                {
+                    root = root[0];
+                }
+                if (root.TryGetProperty("error", out var err))
+                {
+                    if (err.ValueKind == JsonValueKind.Object && err.TryGetProperty("message", out var msg))
+                        detail = msg.GetString() ?? string.Empty;
+                    else if (err.ValueKind == JsonValueKind.String)
+                        detail = err.GetString() ?? string.Empty;
+                }
+                else if (root.TryGetProperty("message", out var msg))
+                {
+                    detail = msg.GetString() ?? string.Empty;
+                }
+            }
+        }
+        catch
+        {
+            // Ignore non-JSON body
+        }
+
+        detail = detail.Replace('\r', ' ').Replace('\n', ' ').Trim();
+        if (detail.Length > 130) detail = detail[..130] + "…";
+
+        string hint = statusCode switch
+        {
+            401 or 403 => "（密钥无效、权限未开通或 IP 地区受限）",
+            404 => "（模型名或接口路径不存在）",
+            429 => "（免费额度/频率已达上限，稍后再试）",
+            _ => string.Empty
+        };
+
+        return string.IsNullOrWhiteSpace(detail)
+            ? $"HTTP {statusCode} 请求失败{hint}"
+            : $"HTTP {statusCode}：{detail}{hint}";
     }
 
     private static (PetExpression expr, ComicEffectType fx, string cat) MapTag(string tag, string fallbackHint)

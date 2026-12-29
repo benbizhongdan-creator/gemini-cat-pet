@@ -116,6 +116,7 @@ public partial class MainWindow : Window
         ApplyVisualConfig();
         RestoreOrDefaultPosition();
         SetupSystemTray();
+        AutoStartService.SyncCurrentPathIfEnabled();
         SyncAutoStartIndicators();
 
         _bubbleHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(4.8) };
@@ -169,6 +170,18 @@ public partial class MainWindow : Window
                 Effect = ComicEffectType.Sparkles,
                 Text = formGreeting
             }, durationSec: 5.5);
+
+            if (_config.EnableAiQuotes)
+            {
+                _quoteService.PrefetchNow(_config, cd, usedTokens =>
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        _config.SessionAiTokensUsed += usedTokens;
+                        _configService.Save(_config);
+                    });
+                });
+            }
 
             await RefreshHudTokenAsync();
         };
@@ -1682,7 +1695,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _settingsWindow = new SettingsWindow(_config, _tokenQuotaService, async updated =>
+        _settingsWindow = new SettingsWindow(_config, _tokenQuotaService, _quoteService, async updated =>
         {
             _config = updated;
             _configService.Save(_config);
@@ -1693,6 +1706,17 @@ public partial class MainWindow : Window
             if (_statusCard != null && _statusCard.IsVisible)
             {
                 _statusCard.RefreshAllAsync();
+            }
+            if (_config.EnableAiQuotes)
+            {
+                _quoteService.PrefetchNow(_config, WorkCountdownService.Compute(_config), usedTokens =>
+                {
+                    Dispatcher.Invoke(() =>
+                    {
+                        _config.SessionAiTokensUsed += usedTokens;
+                        _configService.Save(_config);
+                    });
+                });
             }
             await RefreshHudTokenAsync();
             TriggerJellyBounce(0.95, 0.2, withHop: true);

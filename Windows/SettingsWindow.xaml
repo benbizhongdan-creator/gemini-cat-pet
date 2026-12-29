@@ -129,7 +129,8 @@
                         <Slider x:Name="SliderScale" Minimum="0.6" Maximum="1.6" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="SliderScale_ValueChanged" Margin="0,0,0,8"/>
 
                         <CheckBox x:Name="ChkShowBottomHud" Content="📊 在桌宠下方常驻显示实时下班倒计时与 Token 余量"/>
-                        <CheckBox x:Name="ChkAutoStart" Content="🚀 开机自动启动 Gemini 猫娘桌宠（Windows 启动项）"/>
+                        <CheckBox x:Name="ChkAutoStart" Content="🚀 开机自动启动 Gemini 猫娘桌宠（Windows 启动项，升级自动同步路径）"/>
+                        <TextBlock x:Name="TxtAutoStartPath" FontSize="11" Foreground="#8F84B3" Margin="22,0,0,4" TextWrapping="Wrap"/>
                         <CheckBox x:Name="ChkTopmost" Content="📌 始终置顶显示在其他窗口上方"/>
                         <CheckBox x:Name="ChkBreathing" Content="开启待机轻呼吸 Q 弹微动"/>
                         <CheckBox x:Name="ChkAutoBlink" Content="开启待机自然眨眼动画"/>
@@ -272,24 +273,25 @@
 
                         <Border Background="#1B1630" CornerRadius="10" Padding="11,9" Margin="0,0,0,12" BorderBrush="#43366B" BorderThickness="1">
                             <TextBlock TextWrapping="Wrap" FontSize="11.5" Foreground="#B6AECF" LineHeight="18">
-                                • 采用超精简 Prompt + 限制极小输出（默认 48 tokens），每次生成仅耗约 90~130 tokens。
-                                <LineBreak/>• 后台静默预取，单击桌宠 0 延迟 Q 弹变脸；AI 会返回表情标签自动切换露伴 / DIO / 高达 / 玛奇玛 / 帕瓦五官！
-                                <LineBreak/>• 不开启或断网时，内置 35+ 条精选动漫名台词依然随时可用，完全零消耗。
+                                • 采用超精简 Prompt + 关闭思考预算（默认 96 tokens），每次生成仅耗约 90~150 tokens。
+                                <LineBreak/>• 原生兼容 Google AI Studio（AIza 密钥）与 Vertex AI Express（AQ. 密钥），自动匹配最佳接口与 x-goog-api-key 鉴权！
+                                <LineBreak/>• 后台静默预取，单击桌宠 0 延迟 Q 弹变脸（气泡左上角出现 ✦ AI 徽标）；断网时自动无感切回 35+ 条离线名台词。
                             </TextBlock>
                         </Border>
 
                         <TextBlock Text="一键填入常见轻量省钱模型预设：" Margin="0,0,0,6" Foreground="#C4B5FD"/>
                         <WrapPanel Margin="0,0,0,10">
-                            <Button Content="DeepSeek Chat" Style="{StaticResource PillButton}" Margin="0,0,6,6" Padding="9,4" Click="PresetDeepSeek_Click"/>
                             <Button Content="Gemini Flash-Lite" Style="{StaticResource PillButton}" Margin="0,0,6,6" Padding="9,4" Click="PresetGemini_Click"/>
+                            <Button Content="Vertex Express (AQ.)" Style="{StaticResource PillButton}" Margin="0,0,6,6" Padding="9,4" Click="PresetVertexExpress_Click"/>
+                            <Button Content="DeepSeek Chat" Style="{StaticResource PillButton}" Margin="0,0,6,6" Padding="9,4" Click="PresetDeepSeek_Click"/>
                             <Button Content="OpenRouter Flash-Lite" Style="{StaticResource PillButton}" Margin="0,0,6,6" Padding="9,4" Click="PresetOpenRouter_Click"/>
                             <Button Content="SiliconFlow Qwen-7B" Style="{StaticResource PillButton}" Margin="0,0,6,6" Padding="9,4" Click="PresetSiliconFlow_Click"/>
                         </WrapPanel>
 
-                        <TextBlock Text="Chat Completions 接口地址（兼容 OpenAI 格式）" Margin="0,0,0,4"/>
+                        <TextBlock Text="接口地址（自动识别 Google 原生 :generateContent 与 OpenAI 兼容格式）" Margin="0,0,0,4"/>
                         <TextBox x:Name="TxtAiUrl" Style="{StaticResource DarkTextBox}" Margin="0,0,0,10"/>
 
-                        <TextBlock Text="AI 专用 API Key（留空则自动复用「Token 余量接口」页填写的 API Key）" Margin="0,0,0,4"/>
+                        <TextBlock Text="AI 专用 API Key（支持 AIza / AQ. / DeepSeek 等；留空则复用 Token 页 Key）" Margin="0,0,0,4"/>
                         <TextBox x:Name="TxtAiKey" Style="{StaticResource DarkTextBox}" Margin="0,0,0,10"/>
 
                         <Grid Margin="0,0,0,10">
@@ -299,7 +301,7 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="轻量模型名称（如 deepseek-chat）" Margin="0,0,0,4"/>
+                                <TextBlock Text="轻量模型名称（如 gemini-2.5-flash-lite）" Margin="0,0,0,4"/>
                                 <TextBox x:Name="TxtAiModel" Style="{StaticResource DarkTextBox}"/>
                             </StackPanel>
                             <StackPanel Grid.Column="2">
@@ -308,11 +310,16 @@
                             </StackPanel>
                         </Grid>
 
+                        <StackPanel Orientation="Horizontal" Margin="0,2,0,8">
+                            <Button x:Name="BtnTestAi" Content="🧪 测试 AI 台词连接" Style="{StaticResource PillButton}" Click="BtnTestAi_Click"/>
+                            <TextBlock x:Name="TxtAiTestStatus" Margin="12,0,0,0" VerticalAlignment="Center" Foreground="#B6AECF" TextWrapping="Wrap" MaxWidth="310"/>
+                        </StackPanel>
+
                         <TextBlock x:Name="TxtAiUsageStat"
                                    Text="累计 AI 动态台词已消耗：0 Tokens"
                                    FontSize="11.5"
                                    Foreground="#86EFAC"
-                                   Margin="0,4,0,0"/>
+                                   Margin="0,2,0,0"/>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
