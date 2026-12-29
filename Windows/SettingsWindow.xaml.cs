@@ -35,6 +35,9 @@ public partial class SettingsWindow : Window
         TxtOffWorkTime.Text = c.OffWorkTime;
         TxtWorkStartTime.Text = c.WorkStartTime;
         ChkWeekendRelax.IsChecked = c.WeekendRelaxMode;
+        ChkEnableOffWorkReminder.IsChecked = c.EnableOffWorkReminder;
+        TxtOffWorkReminderTime.Text = string.IsNullOrWhiteSpace(c.OffWorkReminderTime) ? c.OffWorkTime : c.OffWorkReminderTime;
+        ChkSkipReminderWeekend.IsChecked = c.SkipReminderOnWeekend;
         SelectFormTag(c.CurrentForm);
         TxtRageThreshold.Text = Math.Clamp(c.RagePokeThreshold, 3, 20).ToString();
         SliderScale.Value = Math.Clamp(c.PetScale, 0.6, 1.6);
@@ -179,6 +182,9 @@ public partial class SettingsWindow : Window
             OffWorkTime = string.IsNullOrWhiteSpace(TxtOffWorkTime.Text) ? "18:00" : TxtOffWorkTime.Text.Trim(),
             WorkStartTime = string.IsNullOrWhiteSpace(TxtWorkStartTime.Text) ? "09:00" : TxtWorkStartTime.Text.Trim(),
             WeekendRelaxMode = ChkWeekendRelax.IsChecked == true,
+            EnableOffWorkReminder = ChkEnableOffWorkReminder.IsChecked == true,
+            OffWorkReminderTime = string.IsNullOrWhiteSpace(TxtOffWorkReminderTime.Text) ? "18:00" : TxtOffWorkReminderTime.Text.Trim(),
+            SkipReminderOnWeekend = ChkSkipReminderWeekend.IsChecked == true,
             PetScale = Math.Round(SliderScale.Value, 2),
             AlwaysOnTop = ChkTopmost.IsChecked == true,
             EnableIdleBreathing = ChkBreathing.IsChecked == true,
@@ -325,6 +331,20 @@ public partial class SettingsWindow : Window
         }
         _onSaved(updated);
         Close();
+    }
+
+    private void BtnPreviewReminder_Click(object sender, RoutedEventArgs e)
+    {
+        PetForm form = SelectedFormTag switch
+        {
+            "peek" => PetForm.DeskPeek,
+            "youen" => PetForm.Youen,
+            _ => PetForm.FullBody
+        };
+        string t = string.IsNullOrWhiteSpace(TxtOffWorkReminderTime.Text) ? "18:00" : TxtOffWorkReminderTime.Text.Trim();
+        var win = new ClockOutReminderWindow(form, t, isPreview: true);
+        win.Show();
+        win.Activate();
     }
 
     private void BtnOpenChangelog_Click(object sender, RoutedEventArgs e)

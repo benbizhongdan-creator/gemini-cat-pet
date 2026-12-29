@@ -113,6 +113,30 @@
                         </Grid>
                         <CheckBox x:Name="ChkWeekendRelax" Content="周六、周日自动切换为「周末摸鱼免上班」模式"/>
 
+                        <Border Background="#1B1630" CornerRadius="10" Padding="11,9" Margin="0,10,0,0" BorderBrush="#4C3B82" BorderThickness="1">
+                            <StackPanel>
+                                <CheckBox x:Name="ChkEnableOffWorkReminder" Content="⏰ 准点弹出「半屏超大」下班钉钉打卡提醒（绝不漏打卡！）" FontWeight="SemiBold" Foreground="#FDE68A"/>
+                                <Grid Margin="0,6,0,4">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="12"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="提醒时间（默认 18:00）" FontSize="11.5" Margin="0,0,0,3"/>
+                                        <TextBox x:Name="TxtOffWorkReminderTime" Style="{StaticResource DarkTextBox}"/>
+                                    </StackPanel>
+                                    <Button Grid.Column="2"
+                                            Content="🧪 立即预览半屏提醒"
+                                            Style="{StaticResource PillButton}"
+                                            VerticalAlignment="Bottom"
+                                            Height="32"
+                                            Click="BtnPreviewReminder_Click"/>
+                                </Grid>
+                                <CheckBox x:Name="ChkSkipReminderWeekend" Content="周六、周日不弹出下班打卡提醒"/>
+                            </StackPanel>
+                        </Border>
+
                         <Separator Background="#3E3363" Margin="0,12"/>
 
                         <TextBlock Text="桌宠形态、外观与系统集成" FontWeight="Bold" Foreground="#C4B5FD" Margin="0,0,0,8"/>

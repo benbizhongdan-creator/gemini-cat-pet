@@ -84,10 +84,13 @@ public class PetConfig
     public bool AllowIdleAnimInPeekForm { get; set; } = false;
     public int RagePokeThreshold { get; set; } = 6;
 
-    // Off-work Countdown
+    // Off-work Countdown & Half-Screen Clock-Out Reminder
     public string WorkStartTime { get; set; } = "09:00";
     public string OffWorkTime { get; set; } = "18:00";
     public bool WeekendRelaxMode { get; set; } = false;
+    public bool EnableOffWorkReminder { get; set; } = true;
+    public string OffWorkReminderTime { get; set; } = "18:00";
+    public bool SkipReminderOnWeekend { get; set; } = true;
 
     // Token Balance / Quota API
     // Supported: "antigravity", "demo", "deepseek", "openrouter", "newapi", "siliconflow", "custom"

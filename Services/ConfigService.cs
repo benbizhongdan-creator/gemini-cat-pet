@@ -84,6 +84,7 @@ public class ConfigService
         if (cfg.LocalTotalTokens < 1) cfg.LocalTotalTokens = 1_000_000;
         if (cfg.LocalRemainingTokens < 0) cfg.LocalRemainingTokens = 0;
         if (string.IsNullOrWhiteSpace(cfg.OffWorkTime)) cfg.OffWorkTime = "18:00";
+        if (string.IsNullOrWhiteSpace(cfg.OffWorkReminderTime)) cfg.OffWorkReminderTime = cfg.OffWorkTime;
         if (string.IsNullOrWhiteSpace(cfg.WorkStartTime)) cfg.WorkStartTime = "09:00";
         if (string.IsNullOrWhiteSpace(cfg.TokenProvider)) cfg.TokenProvider = "antigravity";
         cfg.CurrentForm = (cfg.CurrentForm ?? "full").Trim().ToLowerInvariant() switch

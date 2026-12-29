@@ -1,0 +1,274 @@
+<Window x:Class="GeminiCatPet.Windows.ClockOutReminderWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="⏰ 下班打卡提醒"
+        Width="1100"
+        Height="640"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="True"
+        ResizeMode="NoResize"
+        PreviewKeyDown="Window_PreviewKeyDown">
+
+    <Window.Resources>
+        <Style x:Key="BigPrimaryBtn" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+            <Setter Property="FontSize" Value="20"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Padding" Value="28,15"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                CornerRadius="16"
+                                Padding="{TemplateBinding Padding}"
+                                BorderThickness="1.8"
+                                BorderBrush="#FDE68A">
+                            <Border.Background>
+                                <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                    <GradientStop Color="#10B981" Offset="0"/>
+                                    <GradientStop Color="#059669" Offset="1"/>
+                                </LinearGradientBrush>
+                            </Border.Background>
+                            <Border.Effect>
+                                <DropShadowEffect Color="#064E3B" BlurRadius="16" ShadowDepth="4" Opacity="0.7"/>
+                            </Border.Effect>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="RenderTransformOrigin" Value="0.5,0.5"/>
+                                <Setter TargetName="bd" Property="RenderTransform">
+                                    <Setter.Value>
+                                        <ScaleTransform ScaleX="1.03" ScaleY="1.03"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="BigSecondaryBtn" TargetType="Button">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#FAF5FF"/>
+            <Setter Property="FontFamily" Value="Microsoft YaHei UI"/>
+            <Setter Property="FontSize" Value="17"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="20,14"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                CornerRadius="15"
+                                Padding="{TemplateBinding Padding}"
+                                Background="#312854"
+                                BorderThickness="1.5"
+                                BorderBrush="#A78BFA">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#4C3B82"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#E9D5FF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <!-- Half-Screen Glowing Glass Banner -->
+    <Border x:Name="OuterCard"
+            Margin="18"
+            CornerRadius="28"
+            BorderThickness="3"
+            RenderTransformOrigin="0.5,0.5">
+        <Border.RenderTransform>
+            <ScaleTransform x:Name="CardPopScale" ScaleX="0.92" ScaleY="0.92"/>
+        </Border.RenderTransform>
+        <Border.Background>
+            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FA1B1430" Offset="0"/>
+                <GradientStop Color="#FA24183D" Offset="0.55"/>
+                <GradientStop Color="#FA151C36" Offset="1"/>
+            </LinearGradientBrush>
+        </Border.Background>
+        <Border.BorderBrush>
+            <LinearGradientBrush x:Name="CardBorderBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Color="#FBBF24" Offset="0"/>
+                <GradientStop Color="#FB7185" Offset="0.48"/>
+                <GradientStop Color="#38BDF8" Offset="1"/>
+            </LinearGradientBrush>
+        </Border.BorderBrush>
+        <Border.Effect>
+            <DropShadowEffect Color="#070412" BlurRadius="34" ShadowDepth="8" Opacity="0.85"/>
+        </Border.Effect>
+
+        <Grid Margin="34,26,34,28">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+                <RowDefinition Height="Auto"/>
+            </Grid.RowDefinitions>
+
+            <!-- Row 0: Draggable Top Strip -->
+            <DockPanel Grid.Row="0" Margin="0,0,0,14" Background="Transparent" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                <Border x:Name="AlarmPill"
+                        CornerRadius="14"
+                        Padding="16,6"
+                        Background="#52231B"
+                        BorderBrush="#FBBF24"
+                        BorderThickness="1.5"
+                        VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtAlarmBadge"
+                               Text="⏰ 18:00 准点下班打卡提醒 · 防止漏打卡！"
+                               FontFamily="Microsoft YaHei UI"
+                               FontSize="16"
+                               FontWeight="Bold"
+                               Foreground="#FDE68A"/>
+                </Border>
+
+                <Button DockPanel.Dock="Right"
+                        HorizontalAlignment="Right"
+                        Content="✕"
+                        ToolTip="关闭提醒 (Esc)"
+                        Width="40"
+                        Height="40"
+                        FontSize="17"
+                        Padding="0"
+                        Style="{StaticResource BigSecondaryBtn}"
+                        Click="BtnDone_Click"/>
+            </DockPanel>
+
+            <!-- Row 1: Giant Character + Giant Headline & Clock (auto-fits any DPI cleanly!) -->
+            <Viewbox Grid.Row="1" Stretch="Uniform" StretchDirection="DownOnly" HorizontalAlignment="Stretch" VerticalAlignment="Center">
+            <Grid Width="980" VerticalAlignment="Center">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="32"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <!-- Left: Giant Bouncy Character Illustration -->
+                <Grid Grid.Column="0" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <Ellipse Width="290"
+                             Height="290"
+                             HorizontalAlignment="Center"
+                             VerticalAlignment="Center"
+                             Opacity="0.32">
+                        <Ellipse.Fill>
+                            <RadialGradientBrush>
+                                <GradientStop Color="#FBBF24" Offset="0"/>
+                                <GradientStop Color="#EC4899" Offset="0.55"/>
+                                <GradientStop Color="#001B1430" Offset="1"/>
+                            </RadialGradientBrush>
+                        </Ellipse.Fill>
+                    </Ellipse>
+
+                    <Image x:Name="ImgHeroPet"
+                           Width="300"
+                           Height="300"
+                           Stretch="Uniform"
+                           RenderOptions.BitmapScalingMode="HighQuality"
+                           RenderTransformOrigin="0.5,0.88">
+                        <Image.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="HeroBounceScale" ScaleX="1" ScaleY="1"/>
+                                <TranslateTransform x:Name="HeroBounceY" Y="0"/>
+                            </TransformGroup>
+                        </Image.RenderTransform>
+                    </Image>
+                </Grid>
+
+                <!-- Right: Huge Impossible-to-Miss Typography -->
+                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                    <TextBlock x:Name="TxtBigHeadline"
+                               Text="别忘钉钉打卡！！"
+                               FontFamily="Microsoft YaHei UI"
+                               FontSize="52"
+                               FontWeight="Black"
+                               Foreground="#FEF08A"
+                               TextWrapping="Wrap">
+                        <TextBlock.Effect>
+                            <DropShadowEffect Color="#7C2D12" BlurRadius="14" ShadowDepth="3" Opacity="0.8"/>
+                        </TextBlock.Effect>
+                    </TextBlock>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,12,0,14" VerticalAlignment="Center">
+                        <Border CornerRadius="16"
+                                Padding="20,8"
+                                Background="#2D234D"
+                                BorderBrush="#C4B5FD"
+                                BorderThickness="1.5">
+                            <TextBlock x:Name="TxtLiveClock"
+                                       Text="18:00:00"
+                                       FontFamily="Consolas, Microsoft YaHei UI"
+                                       FontSize="50"
+                                       FontWeight="Bold"
+                                       Foreground="#FFFFFF"/>
+                        </Border>
+                        <TextBlock x:Name="TxtDateLabel"
+                                   Text="2026年12月29日 · 下班时间到"
+                                   FontFamily="Microsoft YaHei UI"
+                                   FontSize="19"
+                                   FontWeight="SemiBold"
+                                   Foreground="#C4B5FD"
+                                   Margin="18,0,0,0"
+                                   VerticalAlignment="Center"
+                                   TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <Border CornerRadius="16"
+                            Padding="18,14"
+                            Background="#241C40"
+                            BorderBrush="#594791"
+                            BorderThickness="1.2">
+                        <TextBlock x:Name="TxtCharacterSpeech"
+                                   Text="柚恩蜜！18:00 下班时间到啦！快去钉钉打下班卡，别忘了打卡白忙活一天，打完立刻光速开溜 (*¯︶¯*)"
+                                   FontFamily="Microsoft YaHei UI"
+                                   FontSize="20"
+                                   FontWeight="SemiBold"
+                                   Foreground="#F5F3FF"
+                                   TextWrapping="Wrap"
+                                   LineHeight="31"/>
+                    </Border>
+
+                    <TextBlock x:Name="TxtLaunchFeedback"
+                               Text=""
+                               FontFamily="Microsoft YaHei UI"
+                               FontSize="14.5"
+                               Foreground="#6EE7B7"
+                               Margin="4,10,0,0"
+                               TextWrapping="Wrap"/>
+                </StackPanel>
+            </Grid>
+            </Viewbox>
+
+            <!-- Row 2: Big Clear Action Buttons -->
+            <WrapPanel Grid.Row="2" HorizontalAlignment="Center" Margin="0,18,0,0">
+                <Button x:Name="BtnDone"
+                        Content="✅ 我已打卡，准点开溜！"
+                        Style="{StaticResource BigPrimaryBtn}"
+                        Margin="8,4"
+                        Click="BtnDone_Click"/>
+                <Button x:Name="BtnSnooze"
+                        Content="⏰ 5 分钟后再提醒我"
+                        Style="{StaticResource BigSecondaryBtn}"
+                        Margin="8,4"
+                        Click="BtnSnooze_Click"/>
+                <Button x:Name="BtnOpenDingTalk"
+                        Content="📱 打开电脑版钉钉"
+                        Style="{StaticResource BigSecondaryBtn}"
+                        Margin="8,4"
+                        Click="BtnOpenDingTalk_Click"/>
+            </WrapPanel>
+        </Grid>
+    </Border>
+</Window>

@@ -129,6 +129,9 @@ public partial class MainWindow : Window
     private EverythingSearchWindow? _searchWindow;
     private SettingsWindow? _settingsWindow;
     private AboutWindow? _aboutWindow;
+    private ClockOutReminderWindow? _clockOutReminderWindow;
+    private DateTime _lastClockOutRemindedDate = DateTime.MinValue;
+    private DateTime? _clockOutSnoozeAt = null;
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _trayHudItem;
     private Forms.ToolStripMenuItem? _trayAutoStartItem;
@@ -162,11 +165,12 @@ public partial class MainWindow : Window
             RefreshSpriteVisual();
         };
 
-        // Live bottom HUD timers (1s countdown + automatic idle animation check + 5min background token sync)
+        // Live bottom HUD timers (1s countdown + 18:00 half-screen clock-out alarm + idle anim check)
         _hudClockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _hudClockTimer.Tick += (_, _) =>
         {
             UpdateBottomHudCountdown();
+            CheckOffWorkReminder();
             CheckAutoIdleAnimationTrigger();
         };
         _hudClockTimer.Start();
@@ -498,6 +502,7 @@ public partial class MainWindow : Window
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("🔍 Everything 极速搜文件（Alt+E · 防卡死）", null, (_, _) => Dispatcher.Invoke(ToggleEverythingSearch));
         menu.Items.Add("✦ 查看 Token 余量与下班倒计时", null, (_, _) => Dispatcher.Invoke(ToggleStatusCard));
+        menu.Items.Add("⏰ 预览 18:00 半屏打卡大提醒", null, (_, _) => Dispatcher.Invoke(() => ShowOffWorkReminderPopup(isPreview: true)));
         menu.Items.Add("🐱 切换形态：Gemini 全身猫娘", null, (_, _) => Dispatcher.Invoke(() => SwitchToPetForm(PetForm.FullBody)));
         menu.Items.Add("👀 切换形态：Gemini 趴桌仰望", null, (_, _) => Dispatcher.Invoke(() => SwitchToPetForm(PetForm.DeskPeek)));
         menu.Items.Add("🍊 切换形态：柚恩不加糖（银白短发）", null, (_, _) => Dispatcher.Invoke(() => SwitchToPetForm(PetForm.Youen)));
@@ -584,12 +589,87 @@ public partial class MainWindow : Window
             _aboutWindow.Close();
             _aboutWindow = null;
         }
+        if (_clockOutReminderWindow != null)
+        {
+            _clockOutReminderWindow.Close();
+            _clockOutReminderWindow = null;
+        }
         if (_trayIcon != null)
         {
             _trayIcon.Visible = false;
             _trayIcon.Dispose();
             _trayIcon = null;
         }
+    }
+
+    // ==================== Half-Screen 18:00 Off-Work Clock-Out Reminder ====================
+
+    private void CheckOffWorkReminder()
+    {
+        if (!_config.EnableOffWorkReminder) return;
+
+        DateTime now = DateTime.Now;
+        // 1. Check snoozed 5-minute reminder first
+        if (_clockOutSnoozeAt.HasValue && now >= _clockOutSnoozeAt.Value)
+        {
+            _clockOutSnoozeAt = null;
+            ShowOffWorkReminderPopup(isPreview: false);
+            return;
+        }
+
+        // 2. Check daily scheduled clock-out reminder (default 18:00)
+        if (_lastClockOutRemindedDate == now.Date) return;
+        if (_config.SkipReminderOnWeekend && (now.DayOfWeek == DayOfWeek.Saturday || now.DayOfWeek == DayOfWeek.Sunday))
+            return;
+
+        string targetStr = string.IsNullOrWhiteSpace(_config.OffWorkReminderTime)
+            ? _config.OffWorkTime
+            : _config.OffWorkReminderTime;
+        if (!TimeSpan.TryParse(targetStr, out TimeSpan targetTime))
+            targetTime = new TimeSpan(18, 0, 0);
+
+        // Trigger within a 30-minute window starting at targetTime (catches 18:00 exact or launching at 18:02, avoids late-night false alarms)
+        if (now.TimeOfDay >= targetTime && now.TimeOfDay < targetTime.Add(TimeSpan.FromMinutes(30)))
+        {
+            _lastClockOutRemindedDate = now.Date;
+            ShowOffWorkReminderPopup(isPreview: false);
+        }
+    }
+
+    private void ShowOffWorkReminderPopup(bool isPreview)
+    {
+        if (_clockOutReminderWindow != null && _clockOutReminderWindow.IsVisible)
+        {
+            _clockOutReminderWindow.Activate();
+            return;
+        }
+
+        string reminderTime = string.IsNullOrWhiteSpace(_config.OffWorkReminderTime)
+            ? _config.OffWorkTime
+            : _config.OffWorkReminderTime;
+
+        _clockOutReminderWindow = new ClockOutReminderWindow(
+            _activeForm,
+            reminderTime,
+            isPreview,
+            snoozeMinutes =>
+            {
+                _clockOutSnoozeAt = DateTime.Now.AddMinutes(snoozeMinutes);
+                ShowQuote(new PetQuote
+                {
+                    Category = _activeForm == PetForm.Youen ? "🍊 柚恩 · 稍后提醒" : "⏰ 打卡稍后提醒",
+                    Expression = PetExpression.HappySquish,
+                    Effect = ComicEffectType.Sparkles,
+                    Text = _activeForm == PetForm.Youen
+                        ? $"好哒！{snoozeMinutes} 分钟后柚恩再弹半屏大提醒催柚恩蜜打钉钉卡！"
+                        : $"收到喵！{snoozeMinutes} 分钟后再弹半屏大弹窗催你打下班卡 ✦"
+                }, durationSec: 4.0);
+            });
+        _clockOutReminderWindow.Closed += (_, _) => _clockOutReminderWindow = null;
+        _clockOutReminderWindow.Show();
+        _clockOutReminderWindow.Activate();
+        TriggerJellyBounce(intensity: 1.25, clickBias: 0, withHop: true);
+        SpawnComicEffect(ComicEffectType.Sparkles);
     }
 
     // ==================== Bottom Live HUD (Off-Work + Token Balance) ====================
@@ -1971,6 +2051,7 @@ public partial class MainWindow : Window
 
     private void MenuOpenSearch_Click(object sender, RoutedEventArgs e) => ToggleEverythingSearch();
     private void MenuOpenStatus_Click(object sender, RoutedEventArgs e) => ToggleStatusCard();
+    private void MenuPreviewClockOut_Click(object sender, RoutedEventArgs e) => ShowOffWorkReminderPopup(isPreview: true);
     private void MenuFormFull_Click(object sender, RoutedEventArgs e) => SwitchToPetForm(PetForm.FullBody);
     private void MenuFormPeek_Click(object sender, RoutedEventArgs e) => SwitchToPetForm(PetForm.DeskPeek);
     private void MenuFormYouen_Click(object sender, RoutedEventArgs e) => SwitchToPetForm(PetForm.Youen);

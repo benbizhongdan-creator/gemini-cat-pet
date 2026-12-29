@@ -17,6 +17,7 @@
         <ContextMenu x:Name="PetContextMenu" FontFamily="Microsoft YaHei UI" FontSize="12.5">
             <MenuItem Header="🔍 Everything 极速搜文件（Alt+E · 防卡死）" Click="MenuOpenSearch_Click" FontWeight="SemiBold"/>
             <MenuItem Header="✦ 查看 Token 余量 &amp; 下班倒计时" Click="MenuOpenStatus_Click" FontWeight="SemiBold"/>
+            <MenuItem Header="⏰ 预览半屏下班打卡提醒大弹窗" Click="MenuPreviewClockOut_Click"/>
             <MenuItem Header="🔄 切换桌宠形态" FontWeight="SemiBold">
                 <MenuItem x:Name="MenuFormFull" Header="🐱 Gemini 全身猫娘形态" IsCheckable="True" Click="MenuFormFull_Click"/>
                 <MenuItem x:Name="MenuFormPeek" Header="👀 Gemini 趴桌 45° 仰望形态" IsCheckable="True" Click="MenuFormPeek_Click"/>
