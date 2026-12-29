@@ -110,8 +110,9 @@ public sealed class EverythingService : IDisposable
     private const uint EVERYTHING_IPC_QUERY2_REQUEST_DATE_CREATED = 0x00000020;
     private const uint EVERYTHING_IPC_QUERY2_REQUEST_DATE_MODIFIED = 0x00000040;
 
-    private const uint REPLY_ID_V2 = 0x45565402;
-    private const uint REPLY_ID_V1 = 0x45565401;
+    private const uint REPLY_MASK_V2 = 0x45562000;
+    private const uint REPLY_MASK_V1 = 0x45561000;
+    private const uint REPLY_TYPE_MASK = 0xFFFFF000;
 
     private static readonly string[] EverythingWindowClasses =
     {
@@ -147,11 +148,11 @@ public sealed class EverythingService : IDisposable
         uint action,
         IntPtr pChangeFilterStruct);
 
-    // Dedicated hidden message receiver on WPF UI thread (fast & thread-safe with WM_COPYDATA)
+    // Dedicated hidden message receiver on WPF UI thread so WPF's Dispatcher message loop receives Everything's async WM_COPYDATA reply!
     private HwndSource? _receiverSource;
-    private List<EverythingSearchItem>? _pendingItems;
-    private uint _pendingTotalCount;
-    private bool _pendingReceived;
+    private uint _seqCounter = 0;
+    private uint _expectedReplyId = 0;
+    private TaskCompletionSource<(List<EverythingSearchItem> items, uint totalCount)>? _pendingTcs;
 
     private void EnsureReceiver()
     {
@@ -189,14 +190,14 @@ public sealed class EverythingService : IDisposable
     public static bool IsEverythingRunning() => FindEverythingWindow() != IntPtr.Zero;
 
     /// <summary>
-    /// Executes an instant IPC query against the running Everything instance.
-    /// Must be called on the WPF UI thread so the hidden HwndSource receives the synchronous WM_COPYDATA reply immediately.
-    /// Protected by a 1500ms SendMessageTimeout so even a busy Everything instance can never freeze the pet!
+    /// Executes a truly non-blocking async IPC query against the running Everything instance.
+    /// Must be called on the WPF UI thread so the hidden HwndSource receives Everything's async WM_COPYDATA reply via WPF's message loop!
     /// </summary>
-    public EverythingQueryResult Query(
+    public async Task<EverythingQueryResult> QueryAsync(
         string searchText,
         int maxResults = 80,
-        EverythingSortMode sortMode = EverythingSortMode.DateModifiedDesc)
+        EverythingSortMode sortMode = EverythingSortMode.DateModifiedDesc,
+        CancellationToken ct = default)
     {
         var sw = Stopwatch.StartNew();
         IntPtr everythingHwnd = FindEverythingWindow();
@@ -225,57 +226,79 @@ public sealed class EverythingService : IDisposable
         uint clampedMax = (uint)Math.Clamp(maxResults, 10, 200);
 
         // 1. Try modern IPC v2 (QUERY2W = 18): supports sort order + size + date modified!
-        if (TrySendQueryV2(everythingHwnd, _receiverSource.Handle, query, clampedMax, sortMode, out var items, out uint total))
+        var v2 = await SendQueryV2Async(everythingHwnd, _receiverSource.Handle, query, clampedMax, sortMode, ct);
+        if (ct.IsCancellationRequested)
+        {
+            return new EverythingQueryResult { Success = false, StatusMessage = "已取消旧查询" };
+        }
+        if (v2.ok)
         {
             sw.Stop();
             return new EverythingQueryResult
             {
                 Success = true,
-                TotalCount = total,
+                TotalCount = v2.total,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                Items = items,
-                StatusMessage = total > items.Count
-                    ? $"共找到 {total:N0} 项（已显示前 {items.Count} 项 · {sw.ElapsedMilliseconds} ms）"
-                    : $"共找到 {total:N0} 项（{sw.ElapsedMilliseconds} ms）"
+                Items = v2.items,
+                StatusMessage = v2.total > v2.items.Count
+                    ? $"共找到 {v2.total:N0} 项（已显示前 {v2.items.Count} 项 · {sw.ElapsedMilliseconds} ms）"
+                    : $"共找到 {v2.total:N0} 项（{sw.ElapsedMilliseconds} ms）"
+            };
+        }
+
+        // If Windows UIPI explicitly returned ERROR_ACCESS_DENIED (5), report actionable fix immediately!
+        if (v2.win32Error == 5)
+        {
+            sw.Stop();
+            return new EverythingQueryResult
+            {
+                Success = false,
+                ElapsedMs = sw.ElapsedMilliseconds,
+                StatusMessage = "Windows 拦截了通信（Error 5）：你的 Everything 正以管理员权限运行。请在 Everything「工具→选项→常规」中勾选「Everything 服务」并取消「以管理员身份运行」后重启 Everything！"
             };
         }
 
         // 2. Fallback to IPC v1 (QUERYW = 2) for legacy Everything 1.3/early 1.4 builds
-        if (TrySendQueryV1(everythingHwnd, _receiverSource.Handle, query, clampedMax, out items, out total))
+        var v1 = await SendQueryV1Async(everythingHwnd, _receiverSource.Handle, query, clampedMax, ct);
+        if (ct.IsCancellationRequested)
+        {
+            return new EverythingQueryResult { Success = false, StatusMessage = "已取消旧查询" };
+        }
+        if (v1.ok)
         {
             sw.Stop();
             return new EverythingQueryResult
             {
                 Success = true,
-                TotalCount = total,
+                TotalCount = v1.total,
                 ElapsedMs = sw.ElapsedMilliseconds,
-                Items = items,
-                StatusMessage = total > items.Count
-                    ? $"共找到 {total:N0} 项（已显示前 {items.Count} 项 · {sw.ElapsedMilliseconds} ms）"
-                    : $"共找到 {total:N0} 项（{sw.ElapsedMilliseconds} ms）"
+                Items = v1.items,
+                StatusMessage = v1.total > v1.items.Count
+                    ? $"共找到 {v1.total:N0} 项（已显示前 {v1.items.Count} 项 · {sw.ElapsedMilliseconds} ms）"
+                    : $"共找到 {v1.total:N0} 项（{sw.ElapsedMilliseconds} ms）"
             };
         }
 
         sw.Stop();
+        string diag = v2.detail;
         return new EverythingQueryResult
         {
             Success = false,
             ElapsedMs = sw.ElapsedMilliseconds,
-            StatusMessage = "Everything 响应超时或暂未就绪（可能正在重建索引，或正以管理员权限运行）"
+            StatusMessage = $"Everything 未返回搜索结果（{diag}）。若 Everything 以管理员权限运行，请改用「Everything 服务」或重启 Everything。"
         };
     }
 
-    private bool TrySendQueryV2(
+    private Task<(bool ok, List<EverythingSearchItem> items, uint total, int win32Error, string detail)> SendQueryV2Async(
         IntPtr everythingHwnd,
         IntPtr replyHwnd,
         string query,
         uint maxResults,
         EverythingSortMode sortMode,
-        out List<EverythingSearchItem> items,
-        out uint totalCount)
+        CancellationToken ct)
     {
-        items = new List<EverythingSearchItem>();
-        totalCount = 0;
+        uint seq = (++_seqCounter) & 0x0FFFu;
+        uint replyId = REPLY_MASK_V2 | seq;
 
         byte[] strBytes = Encoding.Unicode.GetBytes(query + "\0");
         const int headerSize = 7 * sizeof(uint); // 28 bytes
@@ -292,7 +315,7 @@ public sealed class EverythingService : IDisposable
         using (var bw = new BinaryWriter(ms))
         {
             bw.Write((uint)replyHwnd.ToInt64());
-            bw.Write(REPLY_ID_V2);
+            bw.Write(replyId);
             bw.Write(0u); // search_flags
             bw.Write(0u); // offset
             bw.Write(maxResults);
@@ -301,19 +324,18 @@ public sealed class EverythingService : IDisposable
             bw.Write(strBytes);
         }
 
-        return SendIpcAndReceive(everythingHwnd, replyHwnd, EVERYTHING_IPC_COPYDATA_QUERY2W, payload, out items, out totalCount);
+        return SendIpcAndAwaitReplyAsync(everythingHwnd, replyHwnd, EVERYTHING_IPC_COPYDATA_QUERY2W, replyId, payload, ct);
     }
 
-    private bool TrySendQueryV1(
+    private Task<(bool ok, List<EverythingSearchItem> items, uint total, int win32Error, string detail)> SendQueryV1Async(
         IntPtr everythingHwnd,
         IntPtr replyHwnd,
         string query,
         uint maxResults,
-        out List<EverythingSearchItem> items,
-        out uint totalCount)
+        CancellationToken ct)
     {
-        items = new List<EverythingSearchItem>();
-        totalCount = 0;
+        uint seq = (++_seqCounter) & 0x0FFFu;
+        uint replyId = REPLY_MASK_V1 | seq;
 
         byte[] strBytes = Encoding.Unicode.GetBytes(query + "\0");
         const int headerSize = 5 * sizeof(uint); // 20 bytes
@@ -324,32 +346,34 @@ public sealed class EverythingService : IDisposable
         using (var bw = new BinaryWriter(ms))
         {
             bw.Write((uint)replyHwnd.ToInt64());
-            bw.Write(REPLY_ID_V1);
+            bw.Write(replyId);
             bw.Write(0u); // search_flags
             bw.Write(0u); // offset
             bw.Write(maxResults);
             bw.Write(strBytes);
         }
 
-        return SendIpcAndReceive(everythingHwnd, replyHwnd, EVERYTHING_IPC_COPYDATAQUERYW, payload, out items, out totalCount);
+        return SendIpcAndAwaitReplyAsync(everythingHwnd, replyHwnd, EVERYTHING_IPC_COPYDATAQUERYW, replyId, payload, ct);
     }
 
-    private bool SendIpcAndReceive(
+    private async Task<(bool ok, List<EverythingSearchItem> items, uint total, int win32Error, string detail)> SendIpcAndAwaitReplyAsync(
         IntPtr everythingHwnd,
         IntPtr replyHwnd,
         uint copyDataId,
+        uint expectedReplyId,
         byte[] payload,
-        out List<EverythingSearchItem> items,
-        out uint totalCount)
+        CancellationToken ct)
     {
-        items = new List<EverythingSearchItem>();
-        totalCount = 0;
-
-        _pendingItems = null;
-        _pendingTotalCount = 0;
-        _pendingReceived = false;
+        // Cancel any previous pending waiter cleanly
+        _pendingTcs?.TrySetCanceled();
+        var tcs = new TaskCompletionSource<(List<EverythingSearchItem>, uint)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _expectedReplyId = expectedReplyId;
+        _pendingTcs = tcs;
 
         IntPtr buf = Marshal.AllocHGlobal(payload.Length);
+        IntPtr sent;
+        IntPtr result;
+        int win32Err;
         try
         {
             Marshal.Copy(payload, 0, buf, payload.Length);
@@ -360,27 +384,52 @@ public sealed class EverythingService : IDisposable
                 lpData = buf
             };
 
-            IntPtr sent = SendMessageTimeout(
+            sent = SendMessageTimeout(
                 everythingHwnd,
                 WM_COPYDATA,
                 replyHwnd,
                 ref cds,
                 SMTO_ABORTIFHUNG,
                 1500,
-                out IntPtr result);
-
-            if (sent != IntPtr.Zero && result != IntPtr.Zero && _pendingReceived && _pendingItems != null)
-            {
-                items = _pendingItems;
-                totalCount = _pendingTotalCount;
-                return true;
-            }
-            return false;
+                out result);
+            win32Err = sent == IntPtr.Zero ? Marshal.GetLastWin32Error() : 0;
         }
         finally
         {
             Marshal.FreeHGlobal(buf);
-            _pendingItems = null;
+        }
+
+        if (sent == IntPtr.Zero)
+        {
+            if (ReferenceEquals(_pendingTcs, tcs)) _pendingTcs = null;
+            return (false, new List<EverythingSearchItem>(), 0, win32Err, $"SendMessageTimeout 失败 Win32={win32Err}");
+        }
+
+        if (result == IntPtr.Zero)
+        {
+            if (ReferenceEquals(_pendingTcs, tcs)) _pendingTcs = null;
+            return (false, new List<EverythingSearchItem>(), 0, 0, "Everything 返回 0（可能正重建索引或不支持该协议）");
+        }
+
+        // Now yield back to WPF's message loop so Everything's asynchronous WM_COPYDATA reply can arrive cleanly!
+        using var reg = ct.Register(() => tcs.TrySetCanceled());
+        try
+        {
+            var completed = await Task.WhenAny(tcs.Task, Task.Delay(2500, ct));
+            if (completed == tcs.Task && tcs.Task.IsCompletedSuccessfully)
+            {
+                var (items, total) = await tcs.Task;
+                return (true, items, total, 0, "OK");
+            }
+            return (false, new List<EverythingSearchItem>(), 0, 0, "Everything 已接受查询但 2.5s 内未收到回调");
+        }
+        catch (TaskCanceledException)
+        {
+            return (false, new List<EverythingSearchItem>(), 0, 0, "已取消");
+        }
+        finally
+        {
+            if (ReferenceEquals(_pendingTcs, tcs)) _pendingTcs = null;
         }
     }
 
@@ -390,22 +439,29 @@ public sealed class EverythingService : IDisposable
         {
             var cds = Marshal.PtrToStructure<COPYDATASTRUCT>(lParam);
             uint replyId = (uint)cds.dwData.ToInt64();
+            uint replyType = replyId & REPLY_TYPE_MASK;
 
-            if (replyId == REPLY_ID_V2 && cds.lpData != IntPtr.Zero && cds.cbData >= 20)
+            if (replyType == REPLY_MASK_V2 && cds.lpData != IntPtr.Zero && cds.cbData >= 20)
             {
                 byte[] raw = new byte[cds.cbData];
                 Marshal.Copy(cds.lpData, raw, 0, cds.cbData);
-                (_pendingItems, _pendingTotalCount) = ParseListV2(raw);
-                _pendingReceived = true;
+                var parsed = ParseListV2(raw);
+                if (replyId == _expectedReplyId)
+                {
+                    _pendingTcs?.TrySetResult(parsed);
+                }
                 handled = true;
                 return (IntPtr)1;
             }
-            if (replyId == REPLY_ID_V1 && cds.lpData != IntPtr.Zero && cds.cbData >= 28)
+            if (replyType == REPLY_MASK_V1 && cds.lpData != IntPtr.Zero && cds.cbData >= 28)
             {
                 byte[] raw = new byte[cds.cbData];
                 Marshal.Copy(cds.lpData, raw, 0, cds.cbData);
-                (_pendingItems, _pendingTotalCount) = ParseListV1(raw);
-                _pendingReceived = true;
+                var parsed = ParseListV1(raw);
+                if (replyId == _expectedReplyId)
+                {
+                    _pendingTcs?.TrySetResult(parsed);
+                }
                 handled = true;
                 return (IntPtr)1;
             }

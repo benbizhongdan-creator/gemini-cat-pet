@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -16,6 +17,7 @@ public partial class EverythingSearchWindow : Window
     private readonly EverythingService _everything;
     private readonly Func<PetForm> _getActiveForm;
     private readonly DispatcherTimer _debounceTimer;
+    private CancellationTokenSource? _searchCts;
     private bool _isInitializing = true;
     private bool _forceClosing = false;
 
@@ -26,10 +28,10 @@ public partial class EverythingSearchWindow : Window
         _getActiveForm = getActiveForm;
 
         _debounceTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(120) };
-        _debounceTimer.Tick += (_, _) =>
+        _debounceTimer.Tick += async (_, _) =>
         {
             _debounceTimer.Stop();
-            ExecuteSearch();
+            await ExecuteSearchAsync();
         };
 
         _isInitializing = false;
@@ -47,6 +49,9 @@ public partial class EverythingSearchWindow : Window
     {
         _forceClosing = true;
         _debounceTimer.Stop();
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        _searchCts = null;
         Close();
     }
 
@@ -64,7 +69,7 @@ public partial class EverythingSearchWindow : Window
 
         if (!string.IsNullOrWhiteSpace(TxtQuery.Text))
         {
-            ExecuteSearch();
+            _ = ExecuteSearchAsync();
         }
     }
 
@@ -160,8 +165,13 @@ public partial class EverythingSearchWindow : Window
         }
     }
 
-    private void ExecuteSearch()
+    private async Task ExecuteSearchAsync()
     {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+
         RefreshConnectionBadge();
         string effective = BuildEffectiveQuery();
         if (string.IsNullOrWhiteSpace(effective))
@@ -173,7 +183,10 @@ public partial class EverythingSearchWindow : Window
             return;
         }
 
-        var res = _everything.Query(effective, maxResults: 80, sortMode: SelectedSortMode);
+        SetStatus("正在极速检索 Everything 索引...", isError: false);
+        var res = await _everything.QueryAsync(effective, maxResults: 80, sortMode: SelectedSortMode, ct: cts.Token);
+        if (cts.IsCancellationRequested) return;
+
         if (!res.Success)
         {
             LstResults.ItemsSource = null;
@@ -290,13 +303,13 @@ public partial class EverythingSearchWindow : Window
     private void FilterChip_Checked(object sender, RoutedEventArgs e)
     {
         if (_isInitializing) return;
-        ExecuteSearch();
+        _ = ExecuteSearchAsync();
     }
 
     private void CmbSort_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_isInitializing) return;
-        ExecuteSearch();
+        _ = ExecuteSearchAsync();
     }
 
     private async void BtnStartEverything_Click(object sender, RoutedEventArgs e)
@@ -307,7 +320,7 @@ public partial class EverythingSearchWindow : Window
             SetToastSuccess(msg);
             await Task.Delay(1200);
             RefreshConnectionBadge();
-            if (!string.IsNullOrWhiteSpace(BuildEffectiveQuery())) ExecuteSearch();
+            if (!string.IsNullOrWhiteSpace(BuildEffectiveQuery())) await ExecuteSearchAsync();
             else UpdatePersonaEmptyHint();
         }
         else
@@ -319,7 +332,7 @@ public partial class EverythingSearchWindow : Window
     private void BtnRecheck_Click(object sender, RoutedEventArgs e)
     {
         RefreshConnectionBadge();
-        ExecuteSearch();
+        _ = ExecuteSearchAsync();
     }
 
     private void BtnClose_Click(object sender, RoutedEventArgs e) => Hide();
