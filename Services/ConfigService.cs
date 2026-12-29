@@ -80,15 +80,18 @@ public class ConfigService
     private static void Sanitize(PetConfig cfg)
     {
         cfg.PetScale = Math.Clamp(cfg.PetScale, 0.55, 1.8);
-        cfg.AiMaxTokens = Math.Clamp(cfg.AiMaxTokens, 24, 120);
+        cfg.AiMaxTokens = Math.Clamp(cfg.AiMaxTokens, 32, 256);
         if (cfg.LocalTotalTokens < 1) cfg.LocalTotalTokens = 1_000_000;
         if (cfg.LocalRemainingTokens < 0) cfg.LocalRemainingTokens = 0;
         if (string.IsNullOrWhiteSpace(cfg.OffWorkTime)) cfg.OffWorkTime = "18:00";
         if (string.IsNullOrWhiteSpace(cfg.WorkStartTime)) cfg.WorkStartTime = "09:00";
         if (string.IsNullOrWhiteSpace(cfg.TokenProvider)) cfg.TokenProvider = "antigravity";
-        cfg.CurrentForm = string.Equals(cfg.CurrentForm, "peek", StringComparison.OrdinalIgnoreCase)
-            ? "peek"
-            : "full";
+        cfg.CurrentForm = (cfg.CurrentForm ?? "full").Trim().ToLowerInvariant() switch
+        {
+            "peek" => "peek",
+            "youen" => "youen",
+            _ => "full"
+        };
         cfg.RagePokeThreshold = Math.Clamp(cfg.RagePokeThreshold, 3, 20);
         cfg.IdleAnimationIntervalSec = Math.Clamp(cfg.IdleAnimationIntervalSec, 15, 600);
     }
