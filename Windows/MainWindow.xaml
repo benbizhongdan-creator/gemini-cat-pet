@@ -15,7 +15,9 @@
 
     <Window.ContextMenu>
         <ContextMenu x:Name="PetContextMenu" FontFamily="Microsoft YaHei UI" FontSize="12.5">
-            <MenuItem Header="🔍 Everything 极速搜文件（Alt+E · 防卡死）" Click="MenuOpenSearch_Click" FontWeight="SemiBold"/>
+            <MenuItem Header="🔍 Everything 搜文件 &amp; 计算器（Alt+E）" Click="MenuOpenSearch_Click" FontWeight="SemiBold"/>
+            <MenuItem Header="📋 剪贴板历史管家（Alt+V）" Click="MenuOpenClipboard_Click" FontWeight="SemiBold"/>
+            <MenuItem Header="⏱️ 快速倒计时 / 喝水护眼提醒" Click="MenuOpenQuickTimer_Click"/>
             <MenuItem Header="✦ 查看 Token 余量 &amp; 下班倒计时" Click="MenuOpenStatus_Click" FontWeight="SemiBold"/>
             <MenuItem Header="⏰ 预览半屏下班打卡提醒大弹窗" Click="MenuPreviewClockOut_Click"/>
             <MenuItem Header="🔄 切换桌宠形态" FontWeight="SemiBold">
@@ -47,6 +49,7 @@
             </MenuItem>
             <Separator/>
             <MenuItem x:Name="MenuShowHud" Header="📊 底部实时显示下班与 Token 栏" IsCheckable="True" IsChecked="True" Click="MenuShowHud_Click"/>
+            <MenuItem x:Name="MenuShowSysStats" Header="💻 底部栏显示迷你 CPU / 内存占用" IsCheckable="True" IsChecked="True" Click="MenuShowSysStats_Click"/>
             <MenuItem x:Name="MenuTopmost" Header="📌 始终置顶" IsCheckable="True" IsChecked="True" Click="MenuTopmost_Click"/>
             <MenuItem x:Name="MenuAutoStart" Header="🚀 开机自启" IsCheckable="True" IsChecked="False" Click="MenuAutoStart_Click"/>
             <MenuItem Header="⚙ 设置（API / 18:00下班 / AI台词）" Click="MenuOpenSettings_Click"/>
@@ -423,62 +426,103 @@
                 <DropShadowEffect Color="#0E091E" BlurRadius="12" ShadowDepth="3" Opacity="0.55"/>
             </Border.Effect>
 
-            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <!-- Clickable Live Info Section (Opens Full Status Card) -->
-                <StackPanel Orientation="Horizontal"
-                            VerticalAlignment="Center"
-                            Cursor="Hand"
-                            Background="Transparent"
-                            ToolTip="点击展开完整工作台卡片（右键或点 × 可随时关闭底栏）"
-                            MouseLeftButtonUp="BottomHudInfo_MouseLeftButtonUp">
-                    <TextBlock Text="⏰" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <TextBlock x:Name="TxtHudCountdown"
-                               Text="00:00:00"
-                               FontFamily="Consolas, Microsoft YaHei UI"
-                               FontSize="12"
-                               FontWeight="Bold"
-                               Foreground="#FAF5FF"
-                               VerticalAlignment="Center"/>
+            <StackPanel>
+                <!-- Line 1: Off-work Countdown + Token Quota + Hide -->
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" HorizontalAlignment="Center">
+                    <!-- Clickable Live Info Section (Opens Full Status Card) -->
+                    <StackPanel Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Cursor="Hand"
+                                Background="Transparent"
+                                ToolTip="点击展开完整工作台卡片（右键或点 × 可随时关闭底栏）"
+                                MouseLeftButtonUp="BottomHudInfo_MouseLeftButtonUp">
+                        <TextBlock Text="⏰" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBlock x:Name="TxtHudCountdown"
+                                   Text="00:00:00"
+                                   FontFamily="Consolas, Microsoft YaHei UI"
+                                   FontSize="12"
+                                   FontWeight="Bold"
+                                   Foreground="#FAF5FF"
+                                   VerticalAlignment="Center"/>
 
-                    <Border Width="1" Height="12" Background="#5A4B87" Margin="9,0"/>
+                        <Border Width="1" Height="12" Background="#5A4B87" Margin="9,0"/>
 
-                    <TextBlock Text="🪙" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
-                    <TextBlock x:Name="TxtHudToken"
-                               Text="同步中..."
-                               FontFamily="Consolas, Microsoft YaHei UI"
-                               FontSize="12"
-                               FontWeight="SemiBold"
-                               Foreground="#6EE7B7"
-                               MaxWidth="156"
-                               TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center"/>
+                        <TextBlock Text="🪙" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBlock x:Name="TxtHudToken"
+                                   Text="同步中..."
+                                   FontFamily="Consolas, Microsoft YaHei UI"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="#6EE7B7"
+                                   MaxWidth="156"
+                                   TextTrimming="CharacterEllipsis"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <!-- Quick Hide Button -->
+                    <Button x:Name="BtnHideHud"
+                            Width="18"
+                            Height="18"
+                            Margin="8,0,0,0"
+                            ToolTip="收起底部实时栏（可从悬停 📊 图标或右键菜单随时重新打开）"
+                            Click="BtnHideHud_Click"
+                            Cursor="Hand">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="hb" CornerRadius="9" Background="#33FFFFFF">
+                                    <TextBlock Text="✕"
+                                               FontSize="9.5"
+                                               Foreground="#CBD5E1"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"/>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="hb" Property="Background" Value="#66F472B6"/>
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
                 </StackPanel>
 
-                <!-- Quick Hide Button -->
-                <Button x:Name="BtnHideHud"
-                        Width="18"
-                        Height="18"
-                        Margin="8,0,0,0"
-                        ToolTip="收起底部实时栏（可从悬停 📊 图标或右键菜单随时重新打开）"
-                        Click="BtnHideHud_Click"
-                        Cursor="Hand">
-                    <Button.Template>
-                        <ControlTemplate TargetType="Button">
-                            <Border x:Name="hb" CornerRadius="9" Background="#33FFFFFF">
-                                <TextBlock Text="✕"
-                                           FontSize="9.5"
-                                           Foreground="#CBD5E1"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center"/>
-                            </Border>
-                            <ControlTemplate.Triggers>
-                                <Trigger Property="IsMouseOver" Value="True">
-                                    <Setter TargetName="hb" Property="Background" Value="#66F472B6"/>
-                                </Trigger>
-                            </ControlTemplate.Triggers>
-                        </ControlTemplate>
-                    </Button.Template>
-                </Button>
+                <!-- Line 2 (Optional): Mini CPU / RAM Monitor + Live Quick Timer Pill -->
+                <StackPanel x:Name="HudExtraRow"
+                            Orientation="Horizontal"
+                            HorizontalAlignment="Center"
+                            Margin="0,4,0,0"
+                            Visibility="Collapsed">
+                    <StackPanel x:Name="HudSysStatsPanel"
+                                Orientation="Horizontal"
+                                VerticalAlignment="Center"
+                                Background="Transparent">
+                        <TextBlock Text="💻" FontSize="10.5" VerticalAlignment="Center" Margin="0,0,4,0"/>
+                        <TextBlock Text="CPU " FontSize="10.5" Foreground="#9B8FC2" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtHudCpu" Text="--%" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11" FontWeight="Bold" Foreground="#93C5FD" VerticalAlignment="Center"/>
+                        <TextBlock Text=" · RAM " FontSize="10.5" Foreground="#9B8FC2" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="TxtHudRam" Text="--%" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11" FontWeight="Bold" Foreground="#86EFAC" VerticalAlignment="Center"/>
+                    </StackPanel>
+
+                    <Border x:Name="HudQuickTimerPill"
+                            Visibility="Collapsed"
+                            Margin="8,0,0,0"
+                            CornerRadius="7"
+                            Padding="6,1"
+                            Background="#473018"
+                            BorderBrush="#FBBF24"
+                            BorderThickness="1"
+                            Cursor="Hand"
+                            ToolTip="点击打开快速倒计时面板"
+                            MouseLeftButtonUp="HudQuickTimerPill_MouseLeftButtonUp">
+                        <TextBlock x:Name="TxtHudQuickTimer"
+                                   Text="⏱ 00:00"
+                                   FontFamily="Consolas, Microsoft YaHei UI"
+                                   FontSize="10.5"
+                                   FontWeight="Bold"
+                                   Foreground="#FDE68A"
+                                   VerticalAlignment="Center"/>
+                    </Border>
+                </StackPanel>
             </StackPanel>
         </Border>
     </Grid>

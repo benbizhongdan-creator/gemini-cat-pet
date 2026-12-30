@@ -43,6 +43,7 @@ public partial class SettingsWindow : Window
         SliderScale.Value = Math.Clamp(c.PetScale, 0.6, 1.6);
         TxtScaleValue.Text = $"{Math.Round(SliderScale.Value * 100)}%";
         ChkShowBottomHud.IsChecked = c.ShowBottomHud;
+        ChkShowSystemStats.IsChecked = c.ShowSystemStats;
         bool autoOn = AutoStartService.IsEnabled();
         ChkAutoStart.IsChecked = autoOn;
         string regPath = AutoStartService.GetRegisteredPath();
@@ -50,9 +51,12 @@ public partial class SettingsWindow : Window
             ? $"当前自启指向：{System.IO.Path.GetFileName(System.IO.Path.GetDirectoryName(regPath) ?? "")}\\{System.IO.Path.GetFileName(regPath)}"
             : "当前未开启开机自启";
         ChkEverythingHotkey.IsChecked = c.EnableEverythingHotkey;
+        ChkClipboardHotkey.IsChecked = c.EnableClipboardHotkey;
         ChkTopmost.IsChecked = c.AlwaysOnTop;
         ChkBreathing.IsChecked = c.EnableIdleBreathing;
         ChkAutoBlink.IsChecked = c.EnableAutoBlink;
+        ChkEnableHealthReminder.IsChecked = c.EnableHealthReminder;
+        TxtHealthIntervalMin.Text = Math.Clamp(c.HealthReminderMinutes, 10, 240).ToString();
         ChkEnableIdleAnims.IsChecked = c.EnableIdleAnimations;
         TxtIdleInterval.Text = Math.Clamp(c.IdleAnimationIntervalSec, 15, 600).ToString();
         ChkIdleInPeekForm.IsChecked = c.AllowIdleAnimInPeekForm;
@@ -164,6 +168,7 @@ public partial class SettingsWindow : Window
         int maxTok = int.TryParse(TxtAiMaxTokens.Text.Trim(), out int mt) ? Math.Clamp(mt, 32, 256) : 96;
         int rageTh = int.TryParse(TxtRageThreshold.Text.Trim(), out int rt) ? Math.Clamp(rt, 3, 20) : 6;
         int idleSec = int.TryParse(TxtIdleInterval.Text.Trim(), out int isec) ? Math.Clamp(isec, 15, 600) : 50;
+        int healthMin = int.TryParse(TxtHealthIntervalMin.Text.Trim(), out int hm) ? Math.Clamp(hm, 10, 240) : 45;
 
         return new PetConfig
         {
@@ -176,8 +181,12 @@ public partial class SettingsWindow : Window
             CurrentForm = SelectedFormTag,
             RagePokeThreshold = rageTh,
             ShowBottomHud = ChkShowBottomHud.IsChecked == true,
+            ShowSystemStats = ChkShowSystemStats.IsChecked == true,
             EnableAutoStart = ChkAutoStart.IsChecked == true,
             EnableEverythingHotkey = ChkEverythingHotkey.IsChecked == true,
+            EnableClipboardHotkey = ChkClipboardHotkey.IsChecked == true,
+            EnableHealthReminder = ChkEnableHealthReminder.IsChecked == true,
+            HealthReminderMinutes = healthMin,
 
             OffWorkTime = string.IsNullOrWhiteSpace(TxtOffWorkTime.Text) ? "18:00" : TxtOffWorkTime.Text.Trim(),
             WorkStartTime = string.IsNullOrWhiteSpace(TxtWorkStartTime.Text) ? "09:00" : TxtWorkStartTime.Text.Trim(),

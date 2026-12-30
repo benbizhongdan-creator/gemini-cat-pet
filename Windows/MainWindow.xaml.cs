@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Media;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -26,16 +27,21 @@ public partial class MainWindow : Window
     private readonly TokenQuotaService _tokenQuotaService = new();
     private readonly QuoteService _quoteService = new();
     private readonly EverythingService _everythingService = new();
+    private readonly SystemMonitorService _systemMonitor = new();
+    private readonly ClipboardHistoryService _clipboardService;
     private PetConfig _config;
 
-    // Optional Global Hotkey (Alt+E) for Everything Instant Search
+    // Optional Global Hotkeys: Alt+E (Everything + Calculator) & Alt+V (Clipboard History)
     private const int WM_HOTKEY = 0x0312;
     private const int HOTKEY_ID_EVERYTHING = 0x4556;
+    private const int HOTKEY_ID_CLIPBOARD = 0x434C;
     private const uint MOD_ALT = 0x0001;
     private const uint MOD_NOREPEAT = 0x4000;
     private const uint VK_E = 0x45;
+    private const uint VK_V = 0x56;
     private HwndSource? _mainHwndSource;
     private bool _hotkeyRegistered = false;
+    private bool _clipHotkeyRegistered = false;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
@@ -127,6 +133,8 @@ public partial class MainWindow : Window
     // Child windows & System Tray
     private StatusCardWindow? _statusCard;
     private EverythingSearchWindow? _searchWindow;
+    private ClipboardHistoryWindow? _clipboardWindow;
+    private QuickTimerWindow? _quickTimerWindow;
     private SettingsWindow? _settingsWindow;
     private AboutWindow? _aboutWindow;
     private ClockOutReminderWindow? _clockOutReminderWindow;
@@ -134,13 +142,39 @@ public partial class MainWindow : Window
     private DateTime? _clockOutSnoozeAt = null;
     private Forms.NotifyIcon? _trayIcon;
     private Forms.ToolStripMenuItem? _trayHudItem;
+    private Forms.ToolStripMenuItem? _traySysStatsItem;
     private Forms.ToolStripMenuItem? _trayAutoStartItem;
+
+    // Quick Countdown Timer & Health Break (Drink Water / Eye Rest) + High RAM Monitor state
+    private DateTime? _quickTimerEndUtc = null;
+    private TimeSpan? _quickTimerPausedRemaining = null;
+    private string _quickTimerLabel = "临时倒计时";
+    private DateTime _nextHealthReminderUtc = DateTime.UtcNow.AddMinutes(45);
+    private int _sysMonitorTickCounter = 0;
+    private int _highRamStreak = 0;
+    private DateTime _lastHighRamAlertUtc = DateTime.MinValue;
+
+    private static readonly string[] YouenHealthLines =
+    {
+        "柚恩蜜已经连看屏幕好久啦！快喝口温水、抬头远眺 20 秒歇歇眼，别光靠冰美式硬撑 (*¯︶¯*)",
+        "滴——喝水护眼打卡！柚恩蜜快站起来伸个懒腰活动下脖子，身体才是准点下班的本钱！",
+        "久坐警告！快喝两口水、转转肩膀，柚恩在这帮你看着电脑，歇两分钟不会耽误事的～",
+        "眼睛酸不酸呀柚恩蜜？看会儿窗外放松一下焦距，再喝口水续上元气！"
+    };
+    private static readonly string[] GeminiHealthLines =
+    {
+        "喵呜～已经连盯屏幕很久啦！快喝口水、远眺窗外 20 秒保护眼睛喵 ✦",
+        "久坐警报！快站起来伸个大懒腰、转转脖子，摸两分钟健康鱼效率更高喵～",
+        "补水时间到！喝口温水润润嗓子、眨眨眼，精神满满熬到 18:00 下班喵！"
+    };
 
     public MainWindow()
     {
         InitializeComponent();
         _config = _configService.Load();
+        _clipboardService = new ClipboardHistoryService(_configService.ConfigPath);
         _activeForm = ParseForm(_config.CurrentForm);
+        _nextHealthReminderUtc = DateTime.UtcNow.AddMinutes(Math.Clamp(_config.HealthReminderMinutes, 10, 240));
 
         LoadSprites();
         ApplyVisualConfig();
@@ -165,11 +199,14 @@ public partial class MainWindow : Window
             RefreshSpriteVisual();
         };
 
-        // Live bottom HUD timers (1s countdown + 18:00 half-screen clock-out alarm + idle anim check)
+        // Live bottom HUD timers (1s countdown + quick timer + health break + 2s CPU/RAM + 18:00 alarm + idle check)
         _hudClockTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _hudClockTimer.Tick += (_, _) =>
         {
             UpdateBottomHudCountdown();
+            TickQuickTimer();
+            TickHealthReminder();
+            TickSystemMonitor();
             CheckOffWorkReminder();
             CheckAutoIdleAnimationTrigger();
         };
@@ -184,7 +221,8 @@ public partial class MainWindow : Window
         {
             _mainHwndSource = HwndSource.FromVisual(this) as HwndSource;
             _mainHwndSource?.AddHook(MainWindowWndProc);
-            SyncEverythingHotkey();
+            SyncGlobalHotkeys();
+            _clipboardService.StartListening();
         };
         Loaded += async (_, _) =>
         {
@@ -363,9 +401,16 @@ public partial class MainWindow : Window
         Topmost = _config.AlwaysOnTop;
         MenuTopmost.IsChecked = _config.AlwaysOnTop;
         MenuShowHud.IsChecked = _config.ShowBottomHud;
+        MenuShowSysStats.IsChecked = _config.ShowSystemStats;
         if (_trayHudItem != null) _trayHudItem.Checked = _config.ShowBottomHud;
+        if (_traySysStatsItem != null) _traySysStatsItem.Checked = _config.ShowSystemStats;
 
         BottomHudBar.Visibility = _config.ShowBottomHud ? Visibility.Visible : Visibility.Collapsed;
+        HudSysStatsPanel.Visibility = _config.ShowSystemStats ? Visibility.Visible : Visibility.Collapsed;
+        bool hasQuickTimer = _quickTimerEndUtc.HasValue || _quickTimerPausedRemaining.HasValue;
+        HudQuickTimerPill.Visibility = hasQuickTimer ? Visibility.Visible : Visibility.Collapsed;
+        bool hasExtraRow = _config.ShowSystemStats || hasQuickTimer;
+        HudExtraRow.Visibility = hasExtraRow ? Visibility.Visible : Visibility.Collapsed;
 
         double oldHeight = Height;
         double s = Math.Clamp(_config.PetScale, 0.55, 1.8);
@@ -380,7 +425,7 @@ public partial class MainWindow : Window
         FxCanvas.Width = PetStage.Width;
         FxCanvas.Height = PetStage.Height;
 
-        double hudH = _config.ShowBottomHud ? 44 : 8;
+        double hudH = _config.ShowBottomHud ? (hasExtraRow ? 64 : 44) : 8;
         Width = Math.Max(380, PetStage.Width + 60);
         double newHeight = 144 + PetStage.Height + hudH;
         Height = newHeight;
@@ -393,12 +438,14 @@ public partial class MainWindow : Window
         UpdateFormActionLabels();
         RefreshSpriteVisual();
         UpdateBottomHudCountdown();
-        SyncEverythingHotkey();
+        SyncGlobalHotkeys();
         _statusCard?.SetTopmost(_config.AlwaysOnTop);
         _searchWindow?.SetTopmost(_config.AlwaysOnTop);
+        _clipboardWindow?.SetTopmost(_config.AlwaysOnTop);
+        _quickTimerWindow?.SetTopmost(_config.AlwaysOnTop);
     }
 
-    private void SyncEverythingHotkey()
+    private void SyncGlobalHotkeys()
     {
         if (_mainHwndSource == null || _mainHwndSource.Handle == IntPtr.Zero) return;
         if (_config.EnableEverythingHotkey && !_hotkeyRegistered)
@@ -410,14 +457,33 @@ public partial class MainWindow : Window
             UnregisterHotKey(_mainHwndSource.Handle, HOTKEY_ID_EVERYTHING);
             _hotkeyRegistered = false;
         }
+
+        if (_config.EnableClipboardHotkey && !_clipHotkeyRegistered)
+        {
+            _clipHotkeyRegistered = RegisterHotKey(_mainHwndSource.Handle, HOTKEY_ID_CLIPBOARD, MOD_ALT | MOD_NOREPEAT, VK_V);
+        }
+        else if (!_config.EnableClipboardHotkey && _clipHotkeyRegistered)
+        {
+            UnregisterHotKey(_mainHwndSource.Handle, HOTKEY_ID_CLIPBOARD);
+            _clipHotkeyRegistered = false;
+        }
     }
 
     private IntPtr MainWindowWndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg == WM_HOTKEY && wParam.ToInt32() == HOTKEY_ID_EVERYTHING)
+        if (msg == WM_HOTKEY)
         {
-            Dispatcher.BeginInvoke(ToggleEverythingSearch);
-            handled = true;
+            int id = wParam.ToInt32();
+            if (id == HOTKEY_ID_EVERYTHING)
+            {
+                Dispatcher.BeginInvoke(ToggleEverythingSearch);
+                handled = true;
+            }
+            else if (id == HOTKEY_ID_CLIPBOARD)
+            {
+                Dispatcher.BeginInvoke(ToggleClipboardHistory);
+                handled = true;
+            }
         }
         return IntPtr.Zero;
     }
@@ -500,7 +566,9 @@ public partial class MainWindow : Window
             : System.Drawing.SystemIcons.Application;
 
         var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add("🔍 Everything 极速搜文件（Alt+E · 防卡死）", null, (_, _) => Dispatcher.Invoke(ToggleEverythingSearch));
+        menu.Items.Add("🔍 Everything 搜文件 & 计算器（Alt+E）", null, (_, _) => Dispatcher.Invoke(ToggleEverythingSearch));
+        menu.Items.Add("📋 剪贴板历史管家（Alt+V）", null, (_, _) => Dispatcher.Invoke(ToggleClipboardHistory));
+        menu.Items.Add("⏱️ 快速倒计时 / 喝水护眼提醒", null, (_, _) => Dispatcher.Invoke(ToggleQuickTimer));
         menu.Items.Add("✦ 查看 Token 余量与下班倒计时", null, (_, _) => Dispatcher.Invoke(ToggleStatusCard));
         menu.Items.Add("⏰ 预览 18:00 半屏打卡大提醒", null, (_, _) => Dispatcher.Invoke(() => ShowOffWorkReminderPopup(isPreview: true)));
         menu.Items.Add("🐱 切换形态：Gemini 全身猫娘", null, (_, _) => Dispatcher.Invoke(() => SwitchToPetForm(PetForm.FullBody)));
@@ -517,6 +585,14 @@ public partial class MainWindow : Window
         };
         _trayHudItem.Click += (_, _) => Dispatcher.Invoke(ToggleBottomHud);
         menu.Items.Add(_trayHudItem);
+
+        _traySysStatsItem = new Forms.ToolStripMenuItem("💻 底部栏显示 CPU / 内存占用")
+        {
+            Checked = _config.ShowSystemStats,
+            CheckOnClick = false
+        };
+        _traySysStatsItem.Click += (_, _) => Dispatcher.Invoke(ToggleSystemStats);
+        menu.Items.Add(_traySysStatsItem);
 
         _trayAutoStartItem = new Forms.ToolStripMenuItem("🚀 开机自启")
         {
@@ -561,6 +637,11 @@ public partial class MainWindow : Window
             UnregisterHotKey(_mainHwndSource.Handle, HOTKEY_ID_EVERYTHING);
             _hotkeyRegistered = false;
         }
+        if (_clipHotkeyRegistered && _mainHwndSource != null && _mainHwndSource.Handle != IntPtr.Zero)
+        {
+            UnregisterHotKey(_mainHwndSource.Handle, HOTKEY_ID_CLIPBOARD);
+            _clipHotkeyRegistered = false;
+        }
         if (_mainHwndSource != null)
         {
             _mainHwndSource.RemoveHook(MainWindowWndProc);
@@ -572,7 +653,18 @@ public partial class MainWindow : Window
             _searchWindow.ForceClose();
             _searchWindow = null;
         }
+        if (_clipboardWindow != null)
+        {
+            _clipboardWindow.ForceClose();
+            _clipboardWindow = null;
+        }
+        if (_quickTimerWindow != null)
+        {
+            _quickTimerWindow.ForceClose();
+            _quickTimerWindow = null;
+        }
         _everythingService.Dispose();
+        _clipboardService.Dispose();
 
         if (_statusCard != null)
         {
@@ -600,6 +692,182 @@ public partial class MainWindow : Window
             _trayIcon.Dispose();
             _trayIcon = null;
         }
+    }
+
+    // ==================== Mini CPU / RAM Monitor + Quick Timer + Health Break ====================
+
+    private void ToggleSystemStats()
+    {
+        _config.ShowSystemStats = !_config.ShowSystemStats;
+        _configService.Save(_config);
+        ApplyVisualConfig();
+        if (_config.ShowSystemStats)
+        {
+            _sysMonitorTickCounter = 0;
+            TickSystemMonitor();
+        }
+    }
+
+    private void TickSystemMonitor()
+    {
+        if (!_config.ShowSystemStats) return;
+        if ((_sysMonitorTickCounter++ % 2) != 0) return;
+
+        var snap = _systemMonitor.Sample();
+        TxtHudCpu.Text = $"{snap.CpuPercent}%";
+        TxtHudRam.Text = $"{snap.MemoryPercent}%";
+
+        TxtHudCpu.Foreground = snap.CpuPercent >= 85
+            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 113, 133))
+            : (snap.CpuPercent >= 60
+                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36))
+                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(147, 197, 253)));
+
+        TxtHudRam.Foreground = snap.MemoryPercent >= 88
+            ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 113, 133))
+            : (snap.MemoryPercent >= 72
+                ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36))
+                : new SolidColorBrush(System.Windows.Media.Color.FromRgb(134, 239, 172)));
+
+        HudSysStatsPanel.ToolTip = $"CPU 占用：{snap.CpuPercent}%\n内存占用：{snap.UsedMemoryGb:F1} / {snap.TotalMemoryGb:F1} GB（{snap.MemoryPercent}%）";
+
+        // Gentle high-RAM warning if memory stays >= 88% (12-minute cooldown so it never spams)
+        if (snap.MemoryPercent >= 88)
+        {
+            _highRamStreak++;
+            if (_highRamStreak >= 3 && (DateTime.UtcNow - _lastHighRamAlertUtc).TotalMinutes >= 12 && !_isDragging && _activeIdleAnim == IdleAnimationType.None)
+            {
+                _lastHighRamAlertUtc = DateTime.UtcNow;
+                _highRamStreak = 0;
+                TriggerJellyBounce(intensity: 0.9, clickBias: 0, withHop: false);
+                ShowQuote(new PetQuote
+                {
+                    Category = _activeForm == PetForm.Youen ? "💻 柚恩 · 内存预警" : "💻 内存预警",
+                    Expression = _activeForm == PetForm.Youen ? PetExpression.YouenShock : PetExpression.JojoRohan,
+                    Effect = ComicEffectType.CsmAura,
+                    Text = _activeForm == PetForm.Youen
+                        ? $"柚恩蜜！内存飙到 {snap.MemoryPercent}%（{snap.UsedMemoryGb:F1}GB）啦！快关几个浏览器标签页，电脑要跟柚恩 CPU 一样烧干啦！"
+                        : $"警告喵！内存占用已达 {snap.MemoryPercent}%（{snap.UsedMemoryGb:F1}GB），快清理一下多余标签页防止卡顿喵！"
+                }, durationSec: 6.0);
+            }
+        }
+        else
+        {
+            _highRamStreak = 0;
+        }
+    }
+
+    private void StartQuickTimer(int minutes, string label)
+    {
+        _quickTimerLabel = string.IsNullOrWhiteSpace(label) ? $"{minutes} 分钟提醒" : label;
+        _quickTimerPausedRemaining = null;
+        _quickTimerEndUtc = DateTime.UtcNow.AddMinutes(Math.Clamp(minutes, 1, 720));
+        ApplyVisualConfig();
+        TickQuickTimer();
+
+        TriggerJellyBounce(intensity: 0.85, clickBias: 0.15, withHop: false);
+        ShowQuote(new PetQuote
+        {
+            Category = "⏱️ 临时倒计时已启动",
+            Expression = PetExpression.HappySquish,
+            Effect = ComicEffectType.Sparkles,
+            Text = _activeForm == PetForm.Youen
+                ? $"好哒！柚恩帮柚恩蜜定好 {minutes} 分钟倒计时「{_quickTimerLabel}」，到点第一时间叫你 (*¯︶¯*)"
+                : $"收到喵！已设定 {minutes} 分钟倒计时「{_quickTimerLabel}」，到点准时跳起来喊你 ✦"
+        }, durationSec: 4.0);
+    }
+
+    private void TogglePauseQuickTimer()
+    {
+        if (_quickTimerEndUtc.HasValue)
+        {
+            TimeSpan rem = _quickTimerEndUtc.Value - DateTime.UtcNow;
+            _quickTimerPausedRemaining = rem > TimeSpan.Zero ? rem : TimeSpan.FromSeconds(1);
+            _quickTimerEndUtc = null;
+        }
+        else if (_quickTimerPausedRemaining.HasValue)
+        {
+            _quickTimerEndUtc = DateTime.UtcNow + _quickTimerPausedRemaining.Value;
+            _quickTimerPausedRemaining = null;
+        }
+        TickQuickTimer();
+    }
+
+    private void CancelQuickTimer()
+    {
+        _quickTimerEndUtc = null;
+        _quickTimerPausedRemaining = null;
+        ApplyVisualConfig();
+        _quickTimerWindow?.UpdateActiveTimerDisplay(false, false, TimeSpan.Zero, string.Empty);
+    }
+
+    private void TickQuickTimer()
+    {
+        if (_quickTimerPausedRemaining.HasValue)
+        {
+            var r = _quickTimerPausedRemaining.Value;
+            TxtHudQuickTimer.Text = r.TotalHours >= 1
+                ? $"⏸ {(int)r.TotalHours:D2}:{r.Minutes:D2}:{r.Seconds:D2}"
+                : $"⏸ {r.Minutes:D2}:{r.Seconds:D2}";
+            _quickTimerWindow?.UpdateActiveTimerDisplay(false, true, r, _quickTimerLabel);
+            return;
+        }
+
+        if (!_quickTimerEndUtc.HasValue) return;
+
+        TimeSpan remaining = _quickTimerEndUtc.Value - DateTime.UtcNow;
+        if (remaining <= TimeSpan.Zero)
+        {
+            string finishedLabel = _quickTimerLabel;
+            _quickTimerEndUtc = null;
+            ApplyVisualConfig();
+            _quickTimerWindow?.UpdateActiveTimerDisplay(false, false, TimeSpan.Zero, string.Empty);
+
+            try { SystemSounds.Asterisk.Play(); } catch { /* ignore */ }
+            TriggerJellyBounce(intensity: 1.3, clickBias: 0, withHop: true);
+            ShowQuote(new PetQuote
+            {
+                Category = "⏰ 倒计时到点啦！",
+                Expression = PetExpression.HappySquish,
+                Effect = ComicEffectType.Sparkles,
+                Text = _activeForm == PetForm.Youen
+                    ? $"叮咚——柚恩蜜！「{finishedLabel}」时间到啦！！快去处理吧，别忘啦 (*¯︶¯*)"
+                    : $"叮咚喵——！「{finishedLabel}」倒计时时间到啦！快去忙正事吧 ✦"
+            }, durationSec: 8.5);
+            return;
+        }
+
+        TxtHudQuickTimer.Text = remaining.TotalHours >= 1
+            ? $"⏱ {(int)remaining.TotalHours:D2}:{remaining.Minutes:D2}:{remaining.Seconds:D2}"
+            : $"⏱ {remaining.Minutes:D2}:{remaining.Seconds:D2}";
+        _quickTimerWindow?.UpdateActiveTimerDisplay(true, false, remaining, _quickTimerLabel);
+    }
+
+    private void TickHealthReminder()
+    {
+        if (!_config.EnableHealthReminder || _isDragging || _isAngryHissing || _activeIdleAnim != IdleAnimationType.None)
+            return;
+
+        if (DateTime.UtcNow < _nextHealthReminderUtc) return;
+
+        int intervalMin = Math.Clamp(_config.HealthReminderMinutes, 10, 240);
+        _nextHealthReminderUtc = DateTime.UtcNow.AddMinutes(intervalMin);
+        ShowHealthReminderBubble();
+    }
+
+    private void ShowHealthReminderBubble()
+    {
+        TriggerJellyBounce(intensity: 0.9, clickBias: 0.15, withHop: true);
+        string text = _activeForm == PetForm.Youen
+            ? YouenHealthLines[_rng.Next(YouenHealthLines.Length)]
+            : GeminiHealthLines[_rng.Next(GeminiHealthLines.Length)];
+        ShowQuote(new PetQuote
+        {
+            Category = _activeForm == PetForm.Youen ? "💧 柚恩 · 喝水护眼提醒" : "💧 喝水护眼提醒",
+            Expression = PetExpression.HappySquish,
+            Effect = ComicEffectType.Sparkles,
+            Text = text
+        }, durationSec: 6.5);
     }
 
     // ==================== Half-Screen 18:00 Off-Work Clock-Out Reminder ====================
@@ -1947,6 +2215,55 @@ public partial class MainWindow : Window
 
     // ==================== Child Windows: Everything Search, Status Card & Settings ====================
 
+    private void ToggleClipboardHistory()
+    {
+        if (_clipboardWindow != null && _clipboardWindow.IsVisible)
+        {
+            _clipboardWindow.Hide();
+            return;
+        }
+
+        if (_clipboardWindow == null)
+        {
+            _clipboardWindow = new ClipboardHistoryWindow(_clipboardService);
+        }
+
+        _clipboardWindow.SetTopmost(_config.AlwaysOnTop);
+        _clipboardWindow.OpenAndFocus(this);
+        TriggerJellyBounce(intensity: 0.65, clickBias: 0, withHop: false);
+    }
+
+    private void ToggleQuickTimer()
+    {
+        if (_quickTimerWindow != null && _quickTimerWindow.IsVisible)
+        {
+            _quickTimerWindow.Hide();
+            return;
+        }
+
+        if (_quickTimerWindow == null)
+        {
+            _quickTimerWindow = new QuickTimerWindow(
+                _config,
+                StartQuickTimer,
+                TogglePauseQuickTimer,
+                CancelQuickTimer,
+                (enabled, mins) =>
+                {
+                    _config.EnableHealthReminder = enabled;
+                    _config.HealthReminderMinutes = Math.Clamp(mins, 10, 240);
+                    _configService.Save(_config);
+                    _nextHealthReminderUtc = DateTime.UtcNow.AddMinutes(_config.HealthReminderMinutes);
+                },
+                ShowHealthReminderBubble);
+        }
+
+        _quickTimerWindow.SetTopmost(_config.AlwaysOnTop);
+        _quickTimerWindow.SyncHealthUi(_config);
+        TickQuickTimer();
+        _quickTimerWindow.OpenNear(this);
+    }
+
     private void ToggleEverythingSearch()
     {
         if (_searchWindow != null && _searchWindow.IsVisible)
@@ -2013,6 +2330,8 @@ public partial class MainWindow : Window
             _config = updated;
             _configService.Save(_config);
             _quoteService.ClearAiCache();
+            _nextHealthReminderUtc = DateTime.UtcNow.AddMinutes(Math.Clamp(_config.HealthReminderMinutes, 10, 240));
+            _quickTimerWindow?.SyncHealthUi(_config);
             ApplyVisualConfig();
             SyncAutoStartIndicators();
             _statusCard?.FollowAnchor(this);
@@ -2048,8 +2367,11 @@ public partial class MainWindow : Window
     private void BtnHideHud_Click(object sender, RoutedEventArgs e) => ToggleBottomHud();
     private void BtnSettings_Click(object sender, RoutedEventArgs e) => OpenSettings();
     private void BottomHudInfo_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => ToggleStatusCard();
+    private void HudQuickTimerPill_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => ToggleQuickTimer();
 
     private void MenuOpenSearch_Click(object sender, RoutedEventArgs e) => ToggleEverythingSearch();
+    private void MenuOpenClipboard_Click(object sender, RoutedEventArgs e) => ToggleClipboardHistory();
+    private void MenuOpenQuickTimer_Click(object sender, RoutedEventArgs e) => ToggleQuickTimer();
     private void MenuOpenStatus_Click(object sender, RoutedEventArgs e) => ToggleStatusCard();
     private void MenuPreviewClockOut_Click(object sender, RoutedEventArgs e) => ShowOffWorkReminderPopup(isPreview: true);
     private void MenuFormFull_Click(object sender, RoutedEventArgs e) => SwitchToPetForm(PetForm.FullBody);
@@ -2071,6 +2393,7 @@ public partial class MainWindow : Window
     private void MenuFaceNormal_Click(object sender, RoutedEventArgs e) => TriggerSpecificExpression(PetExpression.Normal);
 
     private void MenuShowHud_Click(object sender, RoutedEventArgs e) => ToggleBottomHud();
+    private void MenuShowSysStats_Click(object sender, RoutedEventArgs e) => ToggleSystemStats();
     private void MenuAutoStart_Click(object sender, RoutedEventArgs e) => ToggleAutoStart();
 
     private void MenuTopmost_Click(object sender, RoutedEventArgs e)
@@ -2079,6 +2402,8 @@ public partial class MainWindow : Window
         Topmost = _config.AlwaysOnTop;
         _statusCard?.SetTopmost(_config.AlwaysOnTop);
         _searchWindow?.SetTopmost(_config.AlwaysOnTop);
+        _clipboardWindow?.SetTopmost(_config.AlwaysOnTop);
+        _quickTimerWindow?.SetTopmost(_config.AlwaysOnTop);
         _configService.Save(_config);
     }
 

@@ -110,6 +110,7 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="*"/>
                 <RowDefinition Height="Auto"/>
             </Grid.RowDefinitions>
@@ -183,9 +184,9 @@
 
                         <TextBlock x:Name="TxtPlaceholder"
                                    Grid.Column="0"
-                                   Text="输入关键词搜索全盘文件（支持 .pdf / 报告 / ext:png 等 Everything 语法）..."
+                                   Text="搜全盘文件（.pdf / 报告）或直接输算式秒算（如 =128*36+50 / sqrt(144) / 1200*15%）..."
                                    FontFamily="Microsoft YaHei UI"
-                                   FontSize="13"
+                                   FontSize="12.5"
                                    Foreground="#7D73A1"
                                    Margin="13,0,8,0"
                                    VerticalAlignment="Center"
@@ -220,8 +221,50 @@
                 </Border>
             </Grid>
 
-            <!-- Row 2: Quick Filter Chips + Sort -->
-            <DockPanel Grid.Row="2" Margin="0,0,0,10">
+            <!-- Row 2: Instant Math Calculator Card (shown automatically for =expr or math expressions!) -->
+            <Border x:Name="CalcResultCard"
+                    Grid.Row="2"
+                    Visibility="Collapsed"
+                    Margin="0,0,0,9"
+                    CornerRadius="12"
+                    Padding="13,9"
+                    Background="#18332B"
+                    BorderBrush="#34D399"
+                    BorderThickness="1.3">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right"
+                            Content="📋 复制结果 (Enter)"
+                            Style="{StaticResource RowActionBtn}"
+                            VerticalAlignment="Center"
+                            Click="BtnCopyCalc_Click"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="🧮 极速计算"
+                                   FontFamily="Microsoft YaHei UI"
+                                   FontSize="12"
+                                   FontWeight="Bold"
+                                   Foreground="#6EE7B7"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,10,0"/>
+                        <TextBlock x:Name="TxtCalcExpr"
+                                   Text="128*36 ="
+                                   FontFamily="Consolas, Microsoft YaHei UI"
+                                   FontSize="13.5"
+                                   Foreground="#A7F3D0"
+                                   VerticalAlignment="Center"
+                                   Margin="0,0,8,0"/>
+                        <TextBlock x:Name="TxtCalcValue"
+                                   Text="4,608"
+                                   FontFamily="Consolas, Microsoft YaHei UI"
+                                   FontSize="20"
+                                   FontWeight="Bold"
+                                   Foreground="#FFFFFF"
+                                   VerticalAlignment="Center"/>
+                    </StackPanel>
+                </DockPanel>
+            </Border>
+
+            <!-- Row 3: Quick Filter Chips + Sort -->
+            <DockPanel Grid.Row="3" Margin="0,0,0,10">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <RadioButton x:Name="ChipAll" Content="全部" Style="{StaticResource FilterChip}" IsChecked="True" Checked="FilterChip_Checked"/>
                     <RadioButton x:Name="ChipFolder" Content="📁 文件夹" Style="{StaticResource FilterChip}" Checked="FilterChip_Checked"/>
@@ -247,8 +290,8 @@
                 </ComboBox>
             </DockPanel>
 
-            <!-- Row 3: Virtualized Results List (Wide Full-Filename Layout!) -->
-            <Border Grid.Row="3"
+            <!-- Row 4: Virtualized Results List (Wide Full-Filename Layout!) -->
+            <Border Grid.Row="4"
                     CornerRadius="12"
                     Background="#141024"
                     BorderBrush="#352B57"
@@ -386,8 +429,8 @@
                 </Grid>
             </Border>
 
-            <!-- Row 4: Footer Status + Key Hints + Visible Bottom-Right Resize Grip -->
-            <DockPanel Grid.Row="4" Margin="2,9,0,0">
+            <!-- Row 5: Footer Status + Key Hints + Visible Bottom-Right Resize Grip -->
+            <DockPanel Grid.Row="5" Margin="2,9,0,0">
                 <Thumb x:Name="ResizeThumb"
                        DockPanel.Dock="Right"
                        Width="18"

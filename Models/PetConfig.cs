@@ -71,8 +71,10 @@ public class PetConfig
     public double PetScale { get; set; } = 1.0;
     public bool AlwaysOnTop { get; set; } = true;
     public bool ShowBottomHud { get; set; } = true;
+    public bool ShowSystemStats { get; set; } = true;
     public bool EnableAutoStart { get; set; } = false;
     public bool EnableEverythingHotkey { get; set; } = true;
+    public bool EnableClipboardHotkey { get; set; } = true;
     public double SearchWindowWidth { get; set; } = 780;
     public double SearchWindowHeight { get; set; } = 560;
     public double WindowLeft { get; set; } = -1;
@@ -83,6 +85,8 @@ public class PetConfig
     public int IdleAnimationIntervalSec { get; set; } = 50;
     public bool AllowIdleAnimInPeekForm { get; set; } = false;
     public int RagePokeThreshold { get; set; } = 6;
+    public bool EnableHealthReminder { get; set; } = true;
+    public int HealthReminderMinutes { get; set; } = 45;
 
     // Off-work Countdown & Half-Screen Clock-Out Reminder
     public string WorkStartTime { get; set; } = "09:00";

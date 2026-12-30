@@ -20,6 +20,7 @@ public partial class EverythingSearchWindow : Window
     private readonly Action<double, double>? _onSizeSaved;
     private readonly DispatcherTimer _debounceTimer;
     private CancellationTokenSource? _searchCts;
+    private MathEvalResult? _currentCalcResult;
     private bool _isInitializing = true;
     private bool _forceClosing = false;
     private bool _isCustomMaximized = false;
@@ -178,12 +179,54 @@ public partial class EverythingSearchWindow : Window
         }
     }
 
+    private void UpdateInstantCalculator()
+    {
+        if (MathEvaluator.TryEvaluate(TxtQuery.Text, out var calc))
+        {
+            _currentCalcResult = calc;
+            TxtCalcExpr.Text = $"{calc.NormalizedExpr} =";
+            TxtCalcValue.Text = calc.DisplayValue;
+            CalcResultCard.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _currentCalcResult = null;
+            CalcResultCard.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    private void CopyCalcResult()
+    {
+        if (_currentCalcResult == null || !_currentCalcResult.Success) return;
+        try
+        {
+            System.Windows.Clipboard.SetText(_currentCalcResult.CopyValue);
+            SetToastSuccess($"🧮 已复制计算结果：{_currentCalcResult.CopyValue}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"复制结果失败：{ex.Message}", isError: true);
+        }
+    }
+
     private async Task ExecuteSearchAsync()
     {
         _searchCts?.Cancel();
         _searchCts?.Dispose();
         var cts = new CancellationTokenSource();
         _searchCts = cts;
+
+        UpdateInstantCalculator();
+        string rawTrimmed = (TxtQuery.Text ?? string.Empty).Trim();
+        if (_currentCalcResult != null && (rawTrimmed.StartsWith("=") || rawTrimmed.StartsWith("＝")))
+        {
+            LstResults.ItemsSource = null;
+            EmptyOverlay.Visibility = Visibility.Visible;
+            TxtEmptyIcon.Text = "🧮";
+            TxtEmptyHint.Text = $"计算结果：{_currentCalcResult.DisplayValue}（直接按 Enter 一键复制结果）";
+            SetToastSuccess($"🧮 极速计算完成：{_currentCalcResult.NormalizedExpr} = {_currentCalcResult.DisplayValue}");
+            return;
+        }
 
         RefreshConnectionBadge();
         string effective = BuildEffectiveQuery();
@@ -220,7 +263,7 @@ public partial class EverythingSearchWindow : Window
         {
             EmptyOverlay.Visibility = Visibility.Visible;
             TxtEmptyIcon.Text = "🫧";
-            TxtEmptyHint.Text = $"没有匹配「{TxtQuery.Text.Trim()}」的文件，换个关键词或切换左侧「全部」筛选试试～";
+            TxtEmptyHint.Text = $"没有匹配「{(TxtQuery.Text ?? string.Empty).Trim()}」的文件，换个关键词或切换左侧「全部」筛选试试～";
         }
         SetStatus(res.StatusMessage, isError: false);
     }
@@ -355,9 +398,13 @@ public partial class EverythingSearchWindow : Window
         TxtPlaceholder.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
         BtnClearQuery.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
 
+        // Evaluate math immediately with 0ms lag while debouncing Everything file search
+        UpdateInstantCalculator();
         _debounceTimer.Stop();
         _debounceTimer.Start();
     }
+
+    private void BtnCopyCalc_Click(object sender, RoutedEventArgs e) => CopyCalcResult();
 
     private void BtnClearQuery_Click(object sender, RoutedEventArgs e)
     {
@@ -478,6 +525,12 @@ public partial class EverythingSearchWindow : Window
         bool isPlainEnter = e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.None;
 
         if (!isAltEnter && !isCtrlEnter && !isPlainEnter) return;
+        if (isPlainEnter && _currentCalcResult != null && LstResults.SelectedItem == null)
+        {
+            e.Handled = true;
+            CopyCalcResult();
+            return;
+        }
         if (LstResults.SelectedItem is not EverythingSearchItem item) return;
 
         e.Handled = true;

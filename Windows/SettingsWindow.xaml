@@ -167,12 +167,27 @@
                         <Slider x:Name="SliderScale" Minimum="0.6" Maximum="1.6" TickFrequency="0.05" IsSnapToTickEnabled="True" ValueChanged="SliderScale_ValueChanged" Margin="0,0,0,8"/>
 
                         <CheckBox x:Name="ChkShowBottomHud" Content="📊 在桌宠下方常驻显示实时下班倒计时与 Token 余量"/>
+                        <CheckBox x:Name="ChkShowSystemStats" Content="💻 在底部信息栏附加显示迷你 CPU / 内存占用率（内存 ≥88% 自动预警）"/>
                         <CheckBox x:Name="ChkAutoStart" Content="🚀 开机自动启动 Gemini 猫娘桌宠（Windows 启动项，升级自动同步路径）"/>
                         <TextBlock x:Name="TxtAutoStartPath" FontSize="11" Foreground="#8F84B3" Margin="22,0,0,4" TextWrapping="Wrap"/>
-                        <CheckBox x:Name="ChkEverythingHotkey" Content="🔍 启用全局快捷键 Alt+E 随时呼出 Everything 极速搜文件（防卡死打开）"/>
+                        <CheckBox x:Name="ChkEverythingHotkey" Content="🔍 启用全局快捷键 Alt+E 呼出 Everything 搜文件 &amp; 极速计算器"/>
+                        <CheckBox x:Name="ChkClipboardHotkey" Content="📋 启用全局快捷键 Alt+V 呼出剪贴板历史管家（含收藏置顶）"/>
                         <CheckBox x:Name="ChkTopmost" Content="📌 始终置顶显示在其他窗口上方"/>
                         <CheckBox x:Name="ChkBreathing" Content="开启待机轻呼吸 Q 弹微动"/>
                         <CheckBox x:Name="ChkAutoBlink" Content="开启待机自然眨眼动画"/>
+
+                        <Grid Margin="0,6,0,2">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="2*"/>
+                                <ColumnDefinition Width="12"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <CheckBox x:Name="ChkEnableHealthReminder" Grid.Column="0" VerticalAlignment="Center" Content="💧 定时温柔提醒喝水 / 久坐护眼"/>
+                            <StackPanel Grid.Column="2">
+                                <TextBlock Text="提醒间隔（分钟）" FontSize="11.5" Margin="0,0,0,3"/>
+                                <TextBox x:Name="TxtHealthIntervalMin" Style="{StaticResource DarkTextBox}"/>
+                            </StackPanel>
+                        </Grid>
 
                         <Separator Background="#3E3363" Margin="0,12"/>
 

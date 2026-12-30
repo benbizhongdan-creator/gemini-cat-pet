@@ -95,6 +95,7 @@ public class ConfigService
         };
         cfg.RagePokeThreshold = Math.Clamp(cfg.RagePokeThreshold, 3, 20);
         cfg.IdleAnimationIntervalSec = Math.Clamp(cfg.IdleAnimationIntervalSec, 15, 600);
+        cfg.HealthReminderMinutes = Math.Clamp(cfg.HealthReminderMinutes, 10, 240);
         cfg.SearchWindowWidth = cfg.SearchWindowWidth > 100 ? Math.Clamp(cfg.SearchWindowWidth, 540, 2400) : 780;
         cfg.SearchWindowHeight = cfg.SearchWindowHeight > 100 ? Math.Clamp(cfg.SearchWindowHeight, 380, 1600) : 560;
     }
