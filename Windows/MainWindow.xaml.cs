@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private readonly EverythingService _everythingService = new();
     private readonly SystemMonitorService _systemMonitor = new();
     private readonly ClipboardHistoryService _clipboardService;
+    private readonly FormulaPresetService _formulaService;
     private PetConfig _config;
 
     // Optional Global Hotkeys: Alt+E (Everything + Calculator) & Alt+V (Clipboard History)
@@ -173,6 +174,7 @@ public partial class MainWindow : Window
         InitializeComponent();
         _config = _configService.Load();
         _clipboardService = new ClipboardHistoryService(_configService.ConfigPath);
+        _formulaService = new FormulaPresetService(_configService.ConfigPath);
         _activeForm = ParseForm(_config.CurrentForm);
         _nextHealthReminderUtc = DateTime.UtcNow.AddMinutes(Math.Clamp(_config.HealthReminderMinutes, 10, 240));
 
@@ -567,6 +569,7 @@ public partial class MainWindow : Window
 
         var menu = new Forms.ContextMenuStrip();
         menu.Items.Add("🔍 Everything 搜文件 & 计算器（Alt+E）", null, (_, _) => Dispatcher.Invoke(ToggleEverythingSearch));
+        menu.Items.Add("🧮 快捷公式 / 方程式模板计算器", null, (_, _) => Dispatcher.Invoke(OpenFormulaCalculator));
         menu.Items.Add("📋 剪贴板历史管家（Alt+V）", null, (_, _) => Dispatcher.Invoke(ToggleClipboardHistory));
         menu.Items.Add("⏱️ 快速倒计时 / 喝水护眼提醒", null, (_, _) => Dispatcher.Invoke(ToggleQuickTimer));
         menu.Items.Add("✦ 查看 Token 余量与下班倒计时", null, (_, _) => Dispatcher.Invoke(ToggleStatusCard));
@@ -2264,18 +2267,13 @@ public partial class MainWindow : Window
         _quickTimerWindow.OpenNear(this);
     }
 
-    private void ToggleEverythingSearch()
+    private void EnsureSearchWindowCreated()
     {
-        if (_searchWindow != null && _searchWindow.IsVisible)
-        {
-            _searchWindow.Hide();
-            return;
-        }
-
         if (_searchWindow == null)
         {
             _searchWindow = new EverythingSearchWindow(
                 _everythingService,
+                _formulaService,
                 () => _activeForm,
                 _config.SearchWindowWidth,
                 _config.SearchWindowHeight,
@@ -2286,10 +2284,28 @@ public partial class MainWindow : Window
                     _configService.Save(_config);
                 });
         }
+    }
 
-        _searchWindow.SetTopmost(_config.AlwaysOnTop);
-        _searchWindow.OpenAndFocus(this);
+    private void ToggleEverythingSearch()
+    {
+        if (_searchWindow != null && _searchWindow.IsVisible)
+        {
+            _searchWindow.Hide();
+            return;
+        }
+
+        EnsureSearchWindowCreated();
+        _searchWindow!.SetTopmost(_config.AlwaysOnTop);
+        _searchWindow.OpenAndFocus(this, openFormulaPanel: false);
         TriggerJellyBounce(intensity: 0.72, clickBias: 0, withHop: false);
+    }
+
+    private void OpenFormulaCalculator()
+    {
+        EnsureSearchWindowCreated();
+        _searchWindow!.SetTopmost(_config.AlwaysOnTop);
+        _searchWindow.OpenAndFocus(this, openFormulaPanel: true);
+        TriggerJellyBounce(intensity: 0.72, clickBias: 0.12, withHop: false);
     }
 
     private void ToggleStatusCard()
@@ -2370,6 +2386,7 @@ public partial class MainWindow : Window
     private void HudQuickTimerPill_MouseLeftButtonUp(object sender, MouseButtonEventArgs e) => ToggleQuickTimer();
 
     private void MenuOpenSearch_Click(object sender, RoutedEventArgs e) => ToggleEverythingSearch();
+    private void MenuOpenFormulas_Click(object sender, RoutedEventArgs e) => OpenFormulaCalculator();
     private void MenuOpenClipboard_Click(object sender, RoutedEventArgs e) => ToggleClipboardHistory();
     private void MenuOpenQuickTimer_Click(object sender, RoutedEventArgs e) => ToggleQuickTimer();
     private void MenuOpenStatus_Click(object sender, RoutedEventArgs e) => ToggleStatusCard();

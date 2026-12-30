@@ -59,10 +59,23 @@ public static class AppVersionInfo
     {
         new()
         {
+            Version = "v1.6.1",
+            Date = "2026-12-30",
+            Title = "Alt+E 极速计算器新增「常用快捷公式 / 自定义方程式模板」",
+            IsLatest = true,
+            Highlights = new[]
+            {
+                "🧮 内置 7 组高频快捷公式（含税价、倒算未税、折后价、涨跌幅%、时薪换算、勾股斜边、BMI 指数），在 Alt+E 右上角点「🧮 公式模板」（或按 Ctrl+M / 右键菜单直达）即可可视化填参 0ms 秒算并一键复制结果。",
+                "⚡ 支持在 Alt+E 搜索框直接输入简写命令秒算（例如 =tax 1000 13、=含税价 1000 13、=disc 299 8.5），按 Enter 瞬间复制结果。",
+                "📌 支持自定义新建/删除个人方程式模板（自动识别变量与语法校验，支持 min/max/pow/round(x,n)），并一键将当前算式「存为公式」，持久化保存至 formulas.json 且更新自动保留。"
+            }
+        },
+        new()
+        {
             Version = "v1.6.0",
             Date = "2026-12-30",
             Title = "效率全家桶：剪贴板历史管家 + 极速计算器 + 倒计时/护眼 + CPU/内存监控",
-            IsLatest = true,
+            IsLatest = false,
             Highlights = new[]
             {
                 "📋 剪贴板历史管家（全局快捷键 Alt+V）：系统事件零耗电监听，保留最近 50 条复制文本/路径/代码，支持搜索、星标收藏置顶持久化、Enter/双击一键复制回贴。",

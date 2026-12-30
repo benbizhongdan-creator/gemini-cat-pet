@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -16,11 +18,16 @@ namespace GeminiCatPet.Windows;
 public partial class EverythingSearchWindow : Window
 {
     private readonly EverythingService _everything;
+    private readonly FormulaPresetService _formulas;
     private readonly Func<PetForm> _getActiveForm;
     private readonly Action<double, double>? _onSizeSaved;
     private readonly DispatcherTimer _debounceTimer;
     private CancellationTokenSource? _searchCts;
     private MathEvalResult? _currentCalcResult;
+    private FormulaPreset? _selectedFormula;
+    private readonly Dictionary<string, System.Windows.Controls.TextBox> _formulaParamBoxes = new(StringComparer.OrdinalIgnoreCase);
+    private MathEvalResult? _activeFormulaResult;
+    private string _activeFormulaSubstituted = string.Empty;
     private bool _isInitializing = true;
     private bool _forceClosing = false;
     private bool _isCustomMaximized = false;
@@ -28,6 +35,7 @@ public partial class EverythingSearchWindow : Window
 
     public EverythingSearchWindow(
         EverythingService everything,
+        FormulaPresetService formulas,
         Func<PetForm> getActiveForm,
         double initialWidth = 780,
         double initialHeight = 560,
@@ -35,6 +43,7 @@ public partial class EverythingSearchWindow : Window
     {
         InitializeComponent();
         _everything = everything;
+        _formulas = formulas;
         _getActiveForm = getActiveForm;
         _onSizeSaved = onSizeSaved;
 
@@ -47,6 +56,9 @@ public partial class EverythingSearchWindow : Window
             _debounceTimer.Stop();
             await ExecuteSearchAsync();
         };
+
+        _formulas.PresetsChanged += () => Dispatcher.Invoke(RenderFormulaChips);
+        RenderFormulaChips();
 
         _isInitializing = false;
         Closing += (_, e) =>
@@ -71,19 +83,36 @@ public partial class EverythingSearchWindow : Window
 
     public void SetTopmost(bool topmost) => Topmost = topmost;
 
-    public void OpenAndFocus(Window anchor)
+    public void OpenAndFocus(Window anchor, bool openFormulaPanel = false)
     {
         PositionNearAnchorOrCenter(anchor);
         RefreshConnectionBadge();
         UpdatePersonaEmptyHint();
+
+        if (openFormulaPanel)
+        {
+            FormulaPanel.Visibility = Visibility.Visible;
+            AddFormulaDrawer.Visibility = Visibility.Collapsed;
+            RenderFormulaChips();
+        }
+
         Show();
         Activate();
-        TxtQuery.Focus();
-        TxtQuery.SelectAll();
 
-        if (!string.IsNullOrWhiteSpace(TxtQuery.Text))
+        if (openFormulaPanel && _formulaParamBoxes.Count > 0)
         {
-            _ = ExecuteSearchAsync();
+            var firstBox = _formulaParamBoxes.Values.First();
+            firstBox.Focus();
+            firstBox.SelectAll();
+        }
+        else
+        {
+            TxtQuery.Focus();
+            TxtQuery.SelectAll();
+            if (!string.IsNullOrWhiteSpace(TxtQuery.Text))
+            {
+                _ = ExecuteSearchAsync();
+            }
         }
     }
 
@@ -114,14 +143,14 @@ public partial class EverythingSearchWindow : Window
         if (!running)
         {
             TxtEmptyIcon.Text = "⚡";
-            TxtEmptyHint.Text = "未检测到正在运行的 Everything 后台服务。点右上角「🚀 启动 Everything」或先手动打开 Everything 即可秒搜全盘！";
+            TxtEmptyHint.Text = "未检测到正在运行的 Everything 后台服务。点右上角「🚀 启动 Everything」或直接使用右上角「🧮 公式模板」进行极速计算！";
             return;
         }
 
         TxtEmptyIcon.Text = "🔍";
         TxtEmptyHint.Text = _getActiveForm() == PetForm.Youen
-            ? "柚恩帮柚恩蜜秒搜全盘文件！打开路径全走后台异步防卡死，大目录推荐直接点「📁 目录」～"
-            : "输入关键词秒搜全盘文件喵！所有定位与打开均走独立异步进程，彻底告别打开路径卡死 ✦";
+            ? "柚恩帮柚恩蜜秒搜全盘文件！也可直接输 =tax 1000 13 或点右上角「🧮 公式模板」套用常用方程式～"
+            : "输入关键词秒搜全盘文件喵！也可直接输算式或点右上角「🧮 公式模板」套用快捷方程式 ✦";
     }
 
     private void RefreshConnectionBadge()
@@ -179,13 +208,28 @@ public partial class EverythingSearchWindow : Window
         }
     }
 
+    // ==================== Instant Calculator & Quick Formula Templates ====================
+
     private void UpdateInstantCalculator()
     {
+        if (_formulas.TryEvaluateInlineCommand(TxtQuery.Text, out var formulaCalc, out _))
+        {
+            _currentCalcResult = formulaCalc;
+            TxtCalcTitle.Text = formulaCalc.FormulaTitle ?? "🧮 快捷公式";
+            TxtCalcExpr.Text = $"{formulaCalc.NormalizedExpr} =";
+            TxtCalcValue.Text = formulaCalc.DisplayValue;
+            BtnSaveExprAsFormula.Visibility = Visibility.Collapsed;
+            CalcResultCard.Visibility = Visibility.Visible;
+            return;
+        }
+
         if (MathEvaluator.TryEvaluate(TxtQuery.Text, out var calc))
         {
             _currentCalcResult = calc;
+            TxtCalcTitle.Text = "🧮 极速计算";
             TxtCalcExpr.Text = $"{calc.NormalizedExpr} =";
             TxtCalcValue.Text = calc.DisplayValue;
+            BtnSaveExprAsFormula.Visibility = Visibility.Visible;
             CalcResultCard.Visibility = Visibility.Visible;
         }
         else
@@ -209,6 +253,236 @@ public partial class EverythingSearchWindow : Window
         }
     }
 
+    private void RenderFormulaChips()
+    {
+        var all = _formulas.GetAll();
+        FormulaChipsPanel.Children.Clear();
+
+        if (all.Count == 0)
+        {
+            _selectedFormula = null;
+            ActiveFormulaBox.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (_selectedFormula == null || !all.Any(p => p.Id == _selectedFormula.Id))
+        {
+            _selectedFormula = all[0];
+        }
+
+        foreach (var preset in all)
+        {
+            bool isSelected = _selectedFormula != null && preset.Id == _selectedFormula.Id;
+            var btn = new System.Windows.Controls.Button
+            {
+                Content = preset.ChipLabel,
+                Tag = preset,
+                Cursor = System.Windows.Input.Cursors.Hand,
+                Margin = new Thickness(0, 0, 6, 5),
+                Padding = new Thickness(10, 4, 10, 4),
+                FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI"),
+                FontSize = 11.5,
+                FontWeight = isSelected ? FontWeights.SemiBold : FontWeights.Normal,
+                Foreground = isSelected
+                    ? System.Windows.Media.Brushes.White
+                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(212, 204, 238)),
+                Background = isSelected
+                    ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(109, 40, 217))
+                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(37, 31, 61)),
+                BorderBrush = isSelected
+                    ? new SolidColorBrush(System.Windows.Media.Color.FromRgb(196, 181, 253))
+                    : new SolidColorBrush(System.Windows.Media.Color.FromRgb(70, 58, 112)),
+                BorderThickness = new Thickness(1),
+                ToolTip = $"{preset.Expression}\n{preset.Description}\n快捷命令：{preset.UsageHint}"
+            };
+
+            // Give clean rounded corners via ControlTemplate
+            var borderFactory = new FrameworkElementFactory(typeof(Border));
+            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(10));
+            borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            borderFactory.SetBinding(Border.PaddingProperty, new System.Windows.Data.Binding("Padding") { RelativeSource = new System.Windows.Data.RelativeSource(System.Windows.Data.RelativeSourceMode.TemplatedParent) });
+            var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
+            cp.SetValue(VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
+            borderFactory.AppendChild(cp);
+            btn.Template = new ControlTemplate(typeof(System.Windows.Controls.Button)) { VisualTree = borderFactory };
+
+            btn.Click += (_, _) => SelectFormula(preset);
+            FormulaChipsPanel.Children.Add(btn);
+        }
+
+        if (_selectedFormula != null)
+        {
+            BuildActiveFormulaEditor(_selectedFormula);
+        }
+    }
+
+    private void SelectFormula(FormulaPreset preset)
+    {
+        _selectedFormula = preset;
+        RenderFormulaChips();
+        if (_formulaParamBoxes.Count > 0)
+        {
+            var first = _formulaParamBoxes.Values.First();
+            first.Focus();
+            first.SelectAll();
+        }
+    }
+
+    private void BuildActiveFormulaEditor(FormulaPreset preset)
+    {
+        ActiveFormulaBox.Visibility = Visibility.Visible;
+        TxtActiveFormulaTitle.Text = preset.ChipLabel;
+        TxtActiveFormulaExpr.Text = preset.Expression;
+        TxtActiveFormulaDesc.Text = preset.Description;
+        BtnInsertFormulaCmd.Content = preset.UsageHint;
+
+        FormulaParamsPanel.Children.Clear();
+        _formulaParamBoxes.Clear();
+
+        var vars = MathEvaluator.ExtractVariables(preset.Expression);
+        if (vars.Count == 0)
+        {
+            FormulaParamsPanel.Children.Add(new TextBlock
+            {
+                Text = "固定常量算式（无需传参）",
+                FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI"),
+                FontSize = 11.5,
+                Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(157, 146, 196)),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+        else
+        {
+            foreach (string varName in vars)
+            {
+                string labelText = preset.ParamLabels.TryGetValue(varName, out var customLabel) && !string.IsNullOrWhiteSpace(customLabel)
+                    ? (string.Equals(customLabel, varName, StringComparison.OrdinalIgnoreCase) ? varName : $"{customLabel} ({varName})")
+                    : varName;
+                string defaultVal = preset.DefaultValues.TryGetValue(varName, out var defVal) && !string.IsNullOrWhiteSpace(defVal)
+                    ? defVal
+                    : "10";
+
+                var group = new StackPanel
+                {
+                    Orientation = System.Windows.Controls.Orientation.Horizontal,
+                    Margin = new Thickness(0, 2, 12, 2),
+                    VerticalAlignment = VerticalAlignment.Center
+                };
+                group.Children.Add(new TextBlock
+                {
+                    Text = labelText,
+                    FontFamily = new System.Windows.Media.FontFamily("Microsoft YaHei UI"),
+                    FontSize = 11.5,
+                    Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(203, 195, 232)),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(0, 0, 5, 0)
+                });
+
+                var tb = new System.Windows.Controls.TextBox
+                {
+                    Text = defaultVal,
+                    Width = 76,
+                    Style = (Style)FindResource("MiniInputBox")
+                };
+                tb.TextChanged += (_, _) => RecalculateActiveFormula();
+                tb.PreviewKeyDown += (_, e) =>
+                {
+                    if (e.Key == Key.Enter)
+                    {
+                        e.Handled = true;
+                        CopyActiveFormulaResult();
+                    }
+                };
+                group.Children.Add(tb);
+                FormulaParamsPanel.Children.Add(group);
+                _formulaParamBoxes[varName] = tb;
+            }
+        }
+
+        RecalculateActiveFormula();
+    }
+
+    private void RecalculateActiveFormula()
+    {
+        if (_selectedFormula == null)
+        {
+            _activeFormulaResult = null;
+            _activeFormulaSubstituted = string.Empty;
+            TxtFormulaLiveResult.Text = "--";
+            return;
+        }
+
+        var values = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (varName, tb) in _formulaParamBoxes)
+        {
+            string raw = (tb.Text ?? string.Empty).Trim().TrimEnd('%', '％');
+            if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v))
+            {
+                _activeFormulaResult = null;
+                _activeFormulaSubstituted = string.Empty;
+                TxtFormulaLiveResult.Text = "…";
+                return;
+            }
+            values[varName] = v;
+        }
+
+        if (FormulaPresetService.EvaluatePreset(_selectedFormula, values, out var eval, out string sub))
+        {
+            _activeFormulaResult = eval;
+            _activeFormulaSubstituted = sub;
+            TxtFormulaLiveResult.Text = eval.DisplayValue;
+        }
+        else
+        {
+            _activeFormulaResult = null;
+            _activeFormulaSubstituted = string.Empty;
+            TxtFormulaLiveResult.Text = "无法计算";
+        }
+    }
+
+    private void CopyActiveFormulaResult()
+    {
+        if (_activeFormulaResult == null || !_activeFormulaResult.Success)
+        {
+            SetStatus("请先填写有效的数字参数后再复制结果。", isError: true);
+            return;
+        }
+
+        try
+        {
+            System.Windows.Clipboard.SetText(_activeFormulaResult.CopyValue);
+            SetToastSuccess($"🧮 已复制「{_selectedFormula?.Name}」计算结果：{_activeFormulaResult.CopyValue}");
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"复制结果失败：{ex.Message}", isError: true);
+        }
+    }
+
+    private void ToggleFormulaPanel()
+    {
+        bool opening = FormulaPanel.Visibility != Visibility.Visible;
+        FormulaPanel.Visibility = opening ? Visibility.Visible : Visibility.Collapsed;
+        if (opening)
+        {
+            RenderFormulaChips();
+            if (_formulaParamBoxes.Count > 0)
+            {
+                var first = _formulaParamBoxes.Values.First();
+                first.Focus();
+                first.SelectAll();
+            }
+        }
+        else
+        {
+            AddFormulaDrawer.Visibility = Visibility.Collapsed;
+            TxtQuery.Focus();
+        }
+    }
+
     private async Task ExecuteSearchAsync()
     {
         _searchCts?.Cancel();
@@ -218,13 +492,26 @@ public partial class EverythingSearchWindow : Window
 
         UpdateInstantCalculator();
         string rawTrimmed = (TxtQuery.Text ?? string.Empty).Trim();
-        if (_currentCalcResult != null && (rawTrimmed.StartsWith("=") || rawTrimmed.StartsWith("＝")))
+        if (rawTrimmed.StartsWith("=") || rawTrimmed.StartsWith("＝"))
         {
             LstResults.ItemsSource = null;
             EmptyOverlay.Visibility = Visibility.Visible;
             TxtEmptyIcon.Text = "🧮";
-            TxtEmptyHint.Text = $"计算结果：{_currentCalcResult.DisplayValue}（直接按 Enter 一键复制结果）";
-            SetToastSuccess($"🧮 极速计算完成：{_currentCalcResult.NormalizedExpr} = {_currentCalcResult.DisplayValue}");
+
+            if (_currentCalcResult != null)
+            {
+                string titlePrefix = !string.IsNullOrWhiteSpace(_currentCalcResult.FormulaTitle)
+                    ? $"{_currentCalcResult.FormulaTitle}："
+                    : "计算结果：";
+                TxtEmptyHint.Text = $"{titlePrefix}{_currentCalcResult.DisplayValue}（直接按 Enter 一键复制结果）";
+                SetToastSuccess($"🧮 极速计算完成：{_currentCalcResult.NormalizedExpr} = {_currentCalcResult.DisplayValue}");
+            }
+            else
+            {
+                var hints = _formulas.GetAll().Take(5).Select(p => $"{p.ChipLabel}({p.UsageHint})");
+                TxtEmptyHint.Text = "输入算式或快捷公式命令即可秒算，例如：\n" + string.Join("  ·  ", hints) + "\n也可点击右上角「🧮 公式模板」可视化填参或新建自定义公式！";
+                SetStatus("公式计算模式 · 支持直接输入 =算式 或 =公式代号 参数1 参数2", isError: false);
+            }
             return;
         }
 
@@ -235,7 +522,7 @@ public partial class EverythingSearchWindow : Window
             LstResults.ItemsSource = null;
             EmptyOverlay.Visibility = Visibility.Visible;
             UpdatePersonaEmptyHint();
-            SetStatus("就绪 · 输入关键词即时搜索（Alt+E 随时呼出）", isError: false);
+            SetStatus("就绪 · 输入关键词即时搜索（Alt+E 呼出 · Ctrl+M 公式模板）", isError: false);
             return;
         }
 
@@ -305,7 +592,7 @@ public partial class EverythingSearchWindow : Window
     private async Task RunOpenDirOnlyAsync(EverythingSearchItem? item)
     {
         if (item == null) return;
-        SetStatus($"正在极速打开目录（防卡死跳过选中）...", isError: false);
+        SetStatus("正在极速打开目录（防卡死跳过选中）...", isError: false);
         var (ok, msg) = await EverythingService.OpenParentFolderOnlySafeAsync(item);
         if (ok) SetToastSuccess(msg);
         else SetStatus(msg, isError: true);
@@ -314,6 +601,7 @@ public partial class EverythingSearchWindow : Window
     private async Task RunOpenTerminalAsync(EverythingSearchItem? item)
     {
         if (item == null) return;
+        SetStatus("正在终端中打开目录...", isError: false);
         var (ok, msg) = await EverythingService.OpenInTerminalSafeAsync(item);
         if (ok) SetToastSuccess(msg);
         else SetStatus(msg, isError: true);
@@ -333,7 +621,129 @@ public partial class EverythingSearchWindow : Window
         }
     }
 
-    // ==================== UI & Keyboard Events ====================
+    // ==================== Formula Panel UI Handlers ====================
+
+    private void BtnToggleFormulas_Click(object sender, RoutedEventArgs e) => ToggleFormulaPanel();
+
+    private void BtnSaveExprAsFormula_Click(object sender, RoutedEventArgs e)
+    {
+        string expr = _currentCalcResult?.NormalizedExpr ?? (TxtQuery.Text ?? string.Empty).TrimStart('=', '＝').Trim();
+        FormulaPanel.Visibility = Visibility.Visible;
+        AddFormulaDrawer.Visibility = Visibility.Visible;
+        TxtNewFormulaExpr.Text = expr;
+        TxtNewFormulaName.Text = string.Empty;
+        TxtNewFormulaKey.Text = string.Empty;
+        TxtNewFormulaIcon.Text = "📐";
+        TxtNewFormulaName.Focus();
+    }
+
+    private void BtnShowAddFormula_Click(object sender, RoutedEventArgs e)
+    {
+        bool show = AddFormulaDrawer.Visibility != Visibility.Visible;
+        AddFormulaDrawer.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        if (show)
+        {
+            TxtNewFormulaName.Clear();
+            TxtNewFormulaKey.Clear();
+            TxtNewFormulaIcon.Text = "📐";
+            TxtNewFormulaExpr.Clear();
+            TxtDetectedVars.Text = "输入方程式自动识别变量（例：10 + (w - 1) * 4）";
+            TxtNewFormulaName.Focus();
+        }
+    }
+
+    private void BtnCancelNewFormula_Click(object sender, RoutedEventArgs e)
+    {
+        AddFormulaDrawer.Visibility = Visibility.Collapsed;
+    }
+
+    private void TxtNewFormulaExpr_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        string expr = (TxtNewFormulaExpr.Text ?? string.Empty).Trim();
+        if (string.IsNullOrWhiteSpace(expr))
+        {
+            TxtDetectedVars.Text = "输入方程式自动识别变量（例：10 + (w - 1) * 4）";
+            TxtDetectedVars.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(125, 211, 252));
+            return;
+        }
+
+        if (MathEvaluator.ValidateFormula(expr, out var vars, out _))
+        {
+            TxtDetectedVars.Text = vars.Count > 0
+                ? $"✓ 语法有效 · 自动识别变量：{string.Join(", ", vars)}"
+                : "✓ 语法有效（固定常量算式）";
+            TxtDetectedVars.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(110, 231, 183));
+        }
+        else
+        {
+            TxtDetectedVars.Text = "⚠ 语法尚未完整（支持 + - * / ^ % () 与 sqrt/round/min/max）";
+            TxtDetectedVars.Foreground = new SolidColorBrush(System.Windows.Media.Color.FromRgb(251, 191, 36));
+        }
+    }
+
+    private void BtnSaveNewFormula_Click(object sender, RoutedEventArgs e)
+    {
+        var (ok, msg, saved) = _formulas.AddCustomPreset(
+            TxtNewFormulaName.Text ?? string.Empty,
+            TxtNewFormulaKey.Text ?? string.Empty,
+            TxtNewFormulaExpr.Text ?? string.Empty,
+            description: string.Empty,
+            icon: TxtNewFormulaIcon.Text ?? "📐");
+
+        if (!ok || saved == null)
+        {
+            SetStatus(msg, isError: true);
+            return;
+        }
+
+        AddFormulaDrawer.Visibility = Visibility.Collapsed;
+        _selectedFormula = saved;
+        RenderFormulaChips();
+        SetToastSuccess($"✅ {msg}（已持久化保存至 formulas.json）");
+    }
+
+    private void BtnDeleteFormula_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedFormula == null) return;
+        string name = _selectedFormula.ChipLabel;
+        if (_formulas.DeletePreset(_selectedFormula.Id))
+        {
+            _selectedFormula = null;
+            RenderFormulaChips();
+            SetToastSuccess($"已删除公式「{name}」（点「↺ 补全默认」可恢复内置模板）");
+        }
+    }
+
+    private void BtnRestoreFormulas_Click(object sender, RoutedEventArgs e)
+    {
+        _formulas.RestoreMissingDefaults();
+        RenderFormulaChips();
+        SetToastSuccess("↺ 已补全所有内置默认快捷公式模板！");
+    }
+
+    private void BtnCopyFormulaResult_Click(object sender, RoutedEventArgs e) => CopyActiveFormulaResult();
+
+    private void BtnFillFormulaToQuery_Click(object sender, RoutedEventArgs e)
+    {
+        if (string.IsNullOrWhiteSpace(_activeFormulaSubstituted))
+        {
+            SetStatus("请先填写有效数字参数。", isError: true);
+            return;
+        }
+        TxtQuery.Text = "=" + _activeFormulaSubstituted;
+        TxtQuery.Focus();
+        TxtQuery.CaretIndex = TxtQuery.Text.Length;
+    }
+
+    private void BtnInsertFormulaCmd_Click(object sender, RoutedEventArgs e)
+    {
+        if (_selectedFormula == null) return;
+        TxtQuery.Text = _selectedFormula.UsageHint;
+        TxtQuery.Focus();
+        TxtQuery.CaretIndex = TxtQuery.Text.Length;
+    }
+
+    // ==================== Window & Keyboard Events ====================
 
     private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -398,7 +808,7 @@ public partial class EverythingSearchWindow : Window
         TxtPlaceholder.Visibility = hasText ? Visibility.Collapsed : Visibility.Visible;
         BtnClearQuery.Visibility = hasText ? Visibility.Visible : Visibility.Collapsed;
 
-        // Evaluate math immediately with 0ms lag while debouncing Everything file search
+        // Evaluate math / formula immediately with 0ms lag while debouncing Everything file search
         UpdateInstantCalculator();
         _debounceTimer.Stop();
         _debounceTimer.Start();
@@ -543,12 +953,26 @@ public partial class EverythingSearchWindow : Window
     {
         if (e.Key == Key.Escape)
         {
-            Hide();
+            if (AddFormulaDrawer.Visibility == Visibility.Visible)
+            {
+                AddFormulaDrawer.Visibility = Visibility.Collapsed;
+            }
+            else
+            {
+                Hide();
+            }
             e.Handled = true;
         }
-        else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control && string.IsNullOrEmpty(TxtQuery.SelectedText))
+        else if (e.Key == Key.M && Keyboard.Modifiers == ModifierKeys.Control)
         {
-            if (LstResults.SelectedItem is EverythingSearchItem item)
+            ToggleFormulaPanel();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.C && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            bool allowCopyFile = Keyboard.FocusedElement is not System.Windows.Controls.TextBox focusedTb ||
+                                 (focusedTb == TxtQuery && string.IsNullOrEmpty(focusedTb.SelectedText));
+            if (allowCopyFile && LstResults.SelectedItem is EverythingSearchItem item)
             {
                 RunCopyPath(item);
                 e.Handled = true;

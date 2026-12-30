@@ -16,6 +16,7 @@
     <Window.ContextMenu>
         <ContextMenu x:Name="PetContextMenu" FontFamily="Microsoft YaHei UI" FontSize="12.5">
             <MenuItem Header="🔍 Everything 搜文件 &amp; 计算器（Alt+E）" Click="MenuOpenSearch_Click" FontWeight="SemiBold"/>
+            <MenuItem Header="🧮 快捷公式 / 方程式模板计算器" Click="MenuOpenFormulas_Click" FontWeight="SemiBold"/>
             <MenuItem Header="📋 剪贴板历史管家（Alt+V）" Click="MenuOpenClipboard_Click" FontWeight="SemiBold"/>
             <MenuItem Header="⏱️ 快速倒计时 / 喝水护眼提醒" Click="MenuOpenQuickTimer_Click"/>
             <MenuItem Header="✦ 查看 Token 余量 &amp; 下班倒计时" Click="MenuOpenStatus_Click" FontWeight="SemiBold"/>

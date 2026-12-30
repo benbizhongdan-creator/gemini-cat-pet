@@ -87,6 +87,45 @@
                 </Setter.Value>
             </Setter>
         </Style>
+
+        <Style x:Key="FormulaToggleBtn" TargetType="Button" BasedOn="{StaticResource RowActionBtn}">
+            <Setter Property="Foreground" Value="#A7F3D0"/>
+            <Setter Property="Padding" Value="9,3.5"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="bd"
+                                Background="#19342C"
+                                BorderBrush="#34D399"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="bd" Property="Background" Value="#047857"/>
+                                <Setter TargetName="bd" Property="BorderBrush" Value="#A7F3D0"/>
+                                <Setter Property="Foreground" Value="#FFFFFF"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="MiniInputBox" TargetType="TextBox">
+            <Setter Property="Background" Value="#251F3E"/>
+            <Setter Property="BorderBrush" Value="#5C4A96"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Foreground" Value="#FFFFFF"/>
+            <Setter Property="CaretBrush" Value="#6EE7B7"/>
+            <Setter Property="SelectionBrush" Value="#7C3AED"/>
+            <Setter Property="FontFamily" Value="Consolas, Microsoft YaHei UI"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Padding" Value="7,4"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
     </Window.Resources>
 
     <Border x:Name="MainChromeBorder"
@@ -107,6 +146,7 @@
 
         <Grid Margin="16,13,16,12">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
                 <RowDefinition Height="Auto"/>
@@ -142,6 +182,12 @@
                 </StackPanel>
 
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                    <Button x:Name="BtnToggleFormulas"
+                            Content="🧮 公式模板"
+                            ToolTip="展开 / 收起常用快捷公式模板（支持自定义方程式 · 快捷键 Ctrl+M）"
+                            Style="{StaticResource FormulaToggleBtn}"
+                            Margin="0,0,6,0"
+                            Click="BtnToggleFormulas_Click"/>
                     <Button x:Name="BtnStartEverything"
                             Content="🚀 启动 Everything"
                             Style="{StaticResource RowActionBtn}"
@@ -184,7 +230,7 @@
 
                         <TextBlock x:Name="TxtPlaceholder"
                                    Grid.Column="0"
-                                   Text="搜全盘文件（.pdf / 报告）或直接输算式秒算（如 =128*36+50 / sqrt(144) / 1200*15%）..."
+                                   Text="搜全盘文件（.pdf / 报告）或秒算（=128*36 / =tax 1000 13 / 点右上角「🧮 公式模板」）..."
                                    FontFamily="Microsoft YaHei UI"
                                    FontSize="12.5"
                                    Foreground="#7D73A1"
@@ -221,7 +267,7 @@
                 </Border>
             </Grid>
 
-            <!-- Row 2: Instant Math Calculator Card (shown automatically for =expr or math expressions!) -->
+            <!-- Row 2: Instant Math Calculator Card (shown automatically for =expr, =formula args, or math expressions!) -->
             <Border x:Name="CalcResultCard"
                     Grid.Row="2"
                     Visibility="Collapsed"
@@ -232,13 +278,20 @@
                     BorderBrush="#34D399"
                     BorderThickness="1.3">
                 <DockPanel>
-                    <Button DockPanel.Dock="Right"
-                            Content="📋 复制结果 (Enter)"
-                            Style="{StaticResource RowActionBtn}"
-                            VerticalAlignment="Center"
-                            Click="BtnCopyCalc_Click"/>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="BtnSaveExprAsFormula"
+                                Content="📌 存为公式"
+                                ToolTip="把当前算式保存为常用快捷公式模板"
+                                Style="{StaticResource RowActionBtn}"
+                                Margin="0,0,4,0"
+                                Click="BtnSaveExprAsFormula_Click"/>
+                        <Button Content="📋 复制结果 (Enter)"
+                                Style="{StaticResource RowActionBtn}"
+                                Click="BtnCopyCalc_Click"/>
+                    </StackPanel>
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock Text="🧮 极速计算"
+                        <TextBlock x:Name="TxtCalcTitle"
+                                   Text="🧮 极速计算"
                                    FontFamily="Microsoft YaHei UI"
                                    FontSize="12"
                                    FontWeight="Bold"
@@ -263,8 +316,192 @@
                 </DockPanel>
             </Border>
 
-            <!-- Row 3: Quick Filter Chips + Sort -->
-            <DockPanel Grid.Row="3" Margin="0,0,0,10">
+            <!-- Row 3: Collapsible Quick Formula Templates & Custom Equation Panel (Ctrl+M) -->
+            <Border x:Name="FormulaPanel"
+                    Grid.Row="3"
+                    Visibility="Collapsed"
+                    Margin="0,0,0,10"
+                    CornerRadius="12"
+                    Padding="12,10"
+                    Background="#1B1633"
+                    BorderBrush="#6D54B5"
+                    BorderThickness="1.2">
+                <StackPanel>
+                    <!-- Panel Header -->
+                    <DockPanel Margin="0,0,0,7">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="🧮 常用快捷公式 / 方程式模板"
+                                       FontFamily="Microsoft YaHei UI"
+                                       FontSize="12.5"
+                                       FontWeight="Bold"
+                                       Foreground="#E9D5FF"
+                                       VerticalAlignment="Center"/>
+                            <TextBlock Text="点选填参秒算 · 或直接输 =tax 1000 13"
+                                       FontFamily="Microsoft YaHei UI"
+                                       FontSize="11"
+                                       Foreground="#978BC2"
+                                       Margin="10,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button x:Name="BtnShowAddFormula"
+                                    Content="➕ 新建公式"
+                                    Style="{StaticResource FormulaToggleBtn}"
+                                    Padding="8,2.5"
+                                    Click="BtnShowAddFormula_Click"/>
+                            <Button Content="↺ 补全默认"
+                                    ToolTip="补回被删除的内置默认公式（不会覆盖你的自定义公式）"
+                                    Style="{StaticResource RowActionBtn}"
+                                    Padding="7,2.5"
+                                    Click="BtnRestoreFormulas_Click"/>
+                            <Button Content="收起"
+                                    Style="{StaticResource RowActionBtn}"
+                                    Padding="7,2.5"
+                                    Click="BtnToggleFormulas_Click"/>
+                        </StackPanel>
+                    </DockPanel>
+
+                    <!-- Formula Preset Pills -->
+                    <WrapPanel x:Name="FormulaChipsPanel" Margin="0,0,0,7"/>
+
+                    <!-- Active Formula Interactive Parameter Runner -->
+                    <Border x:Name="ActiveFormulaBox"
+                            CornerRadius="10"
+                            Padding="10,8"
+                            Background="#141026"
+                            BorderBrush="#3D3166"
+                            BorderThickness="1">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,7">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock x:Name="TxtActiveFormulaTitle"
+                                               Text="💰 含税价"
+                                               FontFamily="Microsoft YaHei UI"
+                                               FontSize="12.5"
+                                               FontWeight="Bold"
+                                               Foreground="#FAF5FF"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtActiveFormulaExpr"
+                                               Text="x * (1 + r%)"
+                                               FontFamily="Consolas, Microsoft YaHei UI"
+                                               FontSize="12"
+                                               Foreground="#C4B5FD"
+                                               Margin="9,0,0,0"
+                                               VerticalAlignment="Center"/>
+                                    <TextBlock x:Name="TxtActiveFormulaDesc"
+                                               Text="未税金额 × (1 + 税率%)"
+                                               FontFamily="Microsoft YaHei UI"
+                                               FontSize="11"
+                                               Foreground="#8A7EB8"
+                                               Margin="9,0,0,0"
+                                               VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button x:Name="BtnInsertFormulaCmd"
+                                            Content="=tax 1000 13"
+                                            ToolTip="点击将此快捷命令填入顶部输入框"
+                                            Style="{StaticResource RowActionBtn}"
+                                            FontFamily="Consolas, Microsoft YaHei UI"
+                                            Padding="7,2"
+                                            Click="BtnInsertFormulaCmd_Click"/>
+                                    <Button x:Name="BtnDeleteFormula"
+                                            Content="🗑"
+                                            ToolTip="删除当前公式"
+                                            Style="{StaticResource RowActionBtn}"
+                                            Padding="6,2"
+                                            Click="BtnDeleteFormula_Click"/>
+                                </StackPanel>
+                            </DockPanel>
+
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10,0,0,0">
+                                    <TextBlock Text="="
+                                               FontFamily="Consolas"
+                                               FontSize="16"
+                                               FontWeight="Bold"
+                                               Foreground="#6EE7B7"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,5,0"/>
+                                    <TextBlock x:Name="TxtFormulaLiveResult"
+                                               Text="1,130"
+                                               FontFamily="Consolas, Microsoft YaHei UI"
+                                               FontSize="18"
+                                               FontWeight="Bold"
+                                               Foreground="#6EE7B7"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,8,0"/>
+                                    <Button Content="📋 复制"
+                                            ToolTip="复制当前公式结果（在任意参数框按 Enter 也可直接复制）"
+                                            Style="{StaticResource FormulaToggleBtn}"
+                                            Padding="8,3"
+                                            Click="BtnCopyFormulaResult_Click"/>
+                                    <Button Content="↗ 填入算式"
+                                            ToolTip="将代入参数后的算式填入顶部框继续运算"
+                                            Style="{StaticResource RowActionBtn}"
+                                            Padding="7,3"
+                                            Click="BtnFillFormulaToQuery_Click"/>
+                                </StackPanel>
+
+                                <WrapPanel x:Name="FormulaParamsPanel" VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Inline Drawer: Add Custom Equation / Formula -->
+                    <Border x:Name="AddFormulaDrawer"
+                            Visibility="Collapsed"
+                            Margin="0,8,0,0"
+                            CornerRadius="10"
+                            Padding="10,9"
+                            Background="#192338"
+                            BorderBrush="#38BDF8"
+                            BorderThickness="1">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,7">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="150"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="105"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="52"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0" Text="名称" Foreground="#BAE6FD" FontFamily="Microsoft YaHei UI" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox x:Name="TxtNewFormulaName" Grid.Column="1" Style="{StaticResource MiniInputBox}" ToolTip="例如：快递运费、毛利率、单价折算"/>
+                                <TextBlock Grid.Column="2" Text="简写代号" Foreground="#BAE6FD" FontFamily="Microsoft YaHei UI" FontSize="11.5" VerticalAlignment="Center" Margin="10,0,6,0"/>
+                                <TextBox x:Name="TxtNewFormulaKey" Grid.Column="3" Style="{StaticResource MiniInputBox}" ToolTip="可选，例如 ship，填完后可直接输 =ship 3 秒算"/>
+                                <TextBlock Grid.Column="4" Text="图标" Foreground="#BAE6FD" FontFamily="Microsoft YaHei UI" FontSize="11.5" VerticalAlignment="Center" Margin="10,0,6,0"/>
+                                <TextBox x:Name="TxtNewFormulaIcon" Grid.Column="5" Text="📐" Style="{StaticResource MiniInputBox}" TextAlignment="Center"/>
+                                <TextBlock x:Name="TxtDetectedVars"
+                                           Grid.Column="6"
+                                           Text="输入方程式自动识别变量"
+                                           Foreground="#7DD3FC"
+                                           FontFamily="Microsoft YaHei UI"
+                                           FontSize="11"
+                                           Margin="10,0,0,0"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"/>
+                            </Grid>
+
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="8,0,0,0">
+                                    <Button Content="✅ 保存公式" Style="{StaticResource FormulaToggleBtn}" Padding="10,4" Click="BtnSaveNewFormula_Click"/>
+                                    <Button Content="取消" Style="{StaticResource RowActionBtn}" Padding="8,4" Click="BtnCancelNewFormula_Click"/>
+                                </StackPanel>
+                                <TextBlock DockPanel.Dock="Left" Text="方程式" Foreground="#BAE6FD" FontFamily="Microsoft YaHei UI" FontSize="11.5" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                                <TextBox x:Name="TxtNewFormulaExpr"
+                                         Style="{StaticResource MiniInputBox}"
+                                         ToolTip="支持任意英文字母变量（如 x, y, a, b, r）、百分号 %、幂 ^、sqrt/abs/round/min/max/pi 等，例如：10 + (w - 1) * 4"
+                                         TextChanged="TxtNewFormulaExpr_TextChanged"/>
+                            </DockPanel>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Border>
+
+            <!-- Row 4: Quick Filter Chips + Sort -->
+            <DockPanel Grid.Row="4" Margin="0,0,0,10">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <RadioButton x:Name="ChipAll" Content="全部" Style="{StaticResource FilterChip}" IsChecked="True" Checked="FilterChip_Checked"/>
                     <RadioButton x:Name="ChipFolder" Content="📁 文件夹" Style="{StaticResource FilterChip}" Checked="FilterChip_Checked"/>
@@ -290,8 +527,8 @@
                 </ComboBox>
             </DockPanel>
 
-            <!-- Row 4: Virtualized Results List (Wide Full-Filename Layout!) -->
-            <Border Grid.Row="4"
+            <!-- Row 5: Virtualized Results List (Wide Full-Filename Layout!) -->
+            <Border Grid.Row="5"
                     CornerRadius="12"
                     Background="#141024"
                     BorderBrush="#352B57"
@@ -429,8 +666,8 @@
                 </Grid>
             </Border>
 
-            <!-- Row 5: Footer Status + Key Hints + Visible Bottom-Right Resize Grip -->
-            <DockPanel Grid.Row="5" Margin="2,9,0,0">
+            <!-- Row 6: Footer Status + Key Hints + Visible Bottom-Right Resize Grip -->
+            <DockPanel Grid.Row="6" Margin="2,9,0,0">
                 <Thumb x:Name="ResizeThumb"
                        DockPanel.Dock="Right"
                        Width="18"
@@ -454,7 +691,7 @@
 
                 <TextBlock DockPanel.Dock="Right"
                            HorizontalAlignment="Right"
-                           Text="Enter 打开 · Ctrl+Enter 定位 · Alt+Enter 仅开目录"
+                           Text="Enter 打开/复制 · Ctrl+M 公式模板 · Ctrl+Enter 定位"
                            FontFamily="Microsoft YaHei UI"
                            FontSize="11"
                            Foreground="#7A709E"
